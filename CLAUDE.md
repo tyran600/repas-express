@@ -8,6 +8,12 @@ Appli perso en français (tutoiement). Style voulu : sombre, moderne, épuré.
 - `android/` : enveloppe WebView (`Main.java`, pont JS `RepasNative`). `windows/` : enveloppe Electron (pont `RepasPC`).
 - `RepasExpress.apk` : APK installable. L'installateur Windows (108 Mo) dépasse la limite du dépôt : l'envoyer directement à l'utilisateur.
 
+## Aliments et repas (version 8)
+- `DEF` : toujours ajouter à la fin (l'ordre donne l'identifiant `dN`) et compléter `INFO` (nom court, goûts, rayon) sur la même position. `upgrade()` ajoute les nouveaux aux anciens utilisateurs.
+- Légumes : catégorie `t` avec `veg:true`. `clash()` évite les mélanges sans goût commun, `dish()` fabrique le nom du plat.
+- Gardes : `S.work` (jours), repas froid sauf `S.gheat`. Budget du mois : `S.mb`.
+- Refusé par l'utilisateur : cuisson, conserves, tofu, rillettes, poivre.
+
 ## Fonctions qui dépendent de l'enveloppe (version 7)
 - Scan (`Scan.java`, `Code.java`, ZXing) : **uniquement pour les prix**, ne touche jamais au stock. Nom et prix suggérés par Open Food Facts / Open Prices.
 - Synchro téléphone et PC : Wi-Fi local, chiffrée, clé donnée par le QR du PC (`Sync.java` et `windows/sync.js`, même format). La fusion est dans `merge()` de `source/app.html` : tout nouveau champ de `S` doit y être ajouté.

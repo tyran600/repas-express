@@ -10,7 +10,7 @@ else {
     ipcMain.on('ok',()=>maj.ok());
     ipcMain.on('check',async(e,b)=>{ const r=await maj.check(b); if(!w.isDestroyed()) w.webContents.executeJavaScript(`window.onUpdate&&onUpdate('${r}')`); });
     ipcMain.on('restart',()=>w.loadFile(maj.page()));
-    ipcMain.on('dl',()=>shell.openExternal('https://github.com/tyran600/repas-express/releases/latest'));
+    ipcMain.on('dl',()=>shell.openExternal('https://github.com/tyran600/repas-express'));
     w.loadFile(maj.page());
   });
   app.on('window-all-closed',()=>app.quit());

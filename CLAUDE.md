@@ -6,7 +6,7 @@ Appli perso en français (tutoiement). Style voulu : sombre, moderne, épuré.
 - `source/app.html` : **toute l'appli** (HTML, CSS, JS). C'est le seul fichier à modifier pour une nouveauté.
 - `index.html`, `version.json` : fabriqués par `publier.py`, ne pas les modifier à la main.
 - `android/` : enveloppe WebView (`Main.java`, pont JS `RepasNative`). `windows/` : enveloppe Electron (pont `RepasPC`).
-- `RepasExpress.apk` : APK installable. L'installateur Windows est dans les releases s'il a été publié.
+- `RepasExpress.apk` : APK installable. L'installateur Windows (108 Mo) dépasse la limite du dépôt : l'envoyer directement à l'utilisateur.
 
 ## Publier une mise à jour
 1. Modifier `source/app.html`, tester dans Chromium (génération, stock, courses).

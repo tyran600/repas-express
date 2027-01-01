@@ -45,6 +45,18 @@ h2{font-size:20px;font-weight:700}
 .pin{color:var(--base)!important}
 .foot{margin:22px 0;display:grid;gap:14px}
 .warn{background:var(--s1);border-radius:18px;padding:20px;margin-top:18px}
+/* planning du téléphone : toute la semaine sur un écran */
+.wk{display:flex;flex-direction:column;min-height:calc(100vh - var(--nav) - 30px);min-height:calc(100dvh - var(--nav) - 30px - env(safe-area-inset-bottom));margin-bottom:-36px}
+.wk .top{margin-bottom:8px;align-items:center}
+.wk .row{flex-wrap:nowrap;margin-bottom:6px}.wk .row .btn{min-height:46px;padding:0 10px}
+.wr{flex:1 1 74px;min-height:74px;max-height:128px;display:flex;align-items:center;border-top:1px solid var(--line)}
+.wd{flex:1;min-width:0;align-self:stretch;display:flex;align-items:center;gap:12px}
+.wj{width:58px;flex:none}.wj b{display:flex;align-items:center;gap:4px;font-size:19px;font-weight:740;line-height:1.15}.wj b svg{width:14px;height:14px;color:var(--base)}.wj small{font-size:13px;color:var(--mut)}
+.now .wj b{color:var(--base)}
+.wl{flex:1;min-width:0;line-height:1.3}.wl span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.wl span:first-child{font-weight:680;font-size:16px}.wl span:last-child{color:var(--mut);font-size:14px}
+.wr.ate .wl,.wr.ate .wj{opacity:.45}
+.left{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px;color:var(--mut)}.left span{flex:1}.left .btn{min-height:44px}
 /* listes */
 .big{font-size:46px;line-height:1.05;font-weight:780;letter-spacing:-.03em;margin:2px 0 26px}
 .store{margin-bottom:28px}.sh{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:6px}
@@ -99,7 +111,7 @@ input[type=text],input[type=search]{width:100%;height:50px;border-radius:13px;bo
 <div id="toast" role="status" hidden></div>
 <script>
 const N = window.RepasNative || null;
-const BUILD = 5; // numéro de version : changé par publier.py
+const BUILD = 6; // numéro de version : changé par publier.py
 const U = N&&N.checkUpdate ? N : window.RepasPC || null; // mises à jour depuis GitHub
 const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const CATS = {b:['Bases','b'],p:['Protéines','p_'],t:['Touches et sauces','t_']};
@@ -291,8 +303,22 @@ const ib=(a,i,l,o)=>`<button class="ib" ${at(a,o)} aria-label="${l}" title="${l}
 let tab=window.innerWidth>=860?'courses':'repas', query='', sheet=null;
 const $=i=>document.getElementById(i);
 const rows=(m,Q,Z,day)=>mealIds(m).sort((a,b)=>'bpt'.indexOf(F(a).cat)-'bpt'.indexOf(F(b).cat)).map(id=>{const f=F(id);return `<button class="fr ${CATS[f.cat][1]}" ${at('food',{id,day})}><span>${esc(f.name)}</span><small class="num ${Z&&Z[id]?'end':''}">${esc(qt(Q?Q[id]:f.use,f))}${Z&&Z[id]?', fini':''}</small></button>`;}).join('');
+const wide=()=>window.innerWidth>=860;
+const today=()=>(new Date().getDay()+6)%7;
+function week(){ // vue téléphone
+  const r=sim(S.plan), miss=free(S.plan), rest=leftovers(S.plan,r), names=(m,c)=>mealIds(m).map(F).filter(f=>f.cat===c).map(f=>esc(f.name)).join(', ');
+  const days=[...new Set([...S.days,...S.plan.map(m=>m.day)])].sort((a,b)=>a-b);
+  return `<div class="wk"><div class="top"><h1>Ma semaine</h1><div class="acts">${ib('tab','star','Carnet',{t:'carnet'})}${ib('settings','set','Réglages')}</div></div>
+  <div class="row"><button class="btn pri" ${at('shuffle')}>${ic('re')}Mélanger</button>${S.plan.length?`<button class="btn" ${at('finish')}>Semaine finie</button>`:''}</div>
+  ${days.map(d=>{const m=M(d),now=d===today()?'now':''; if(!m)return `<div class="wr ${now}"><button class="wd" ${at('settings')}><span class="wj"><b>${DAYS[d].slice(0,3)}</b></span><span class="wl"><span>Aucun repas possible</span><span>Augmente le budget</span></span></button></div>`;
+    const v=priceOf(r.q.get(m));
+    return `<div class="wr ${now} ${m.ate?'ate':''}"><button class="wd" ${at('dayview',{day:d})} aria-label="Détail de ${DAYS[d]}"><span class="wj"><b>${DAYS[d].slice(0,3)}${m.lock&&!m.ate?ic('lock'):''}</b><small class="num" ${fits(v)?'':'style="color:#ff9a8d"'}>${eur(v)}</small></span><span class="wl"><span>${names(m,'b')}</span><span>${names(m,'p')}</span><span>${names(m,'t')}</span></span></button><button class="ib" ${at('ate',{day:d})} role="checkbox" aria-checked="${!!m.ate}" aria-label="${DAYS[d]} mangé"><span class="ok">${ic('ok')}</span></button></div>`;}).join('')}
+  ${days.length?'':`<div class="warn"><p style="margin-bottom:14px">Aucun jour choisi.</p><button class="btn" ${at('settings')}>Ouvrir les réglages</button></div>`}
+  ${rest.length&&S.plan.length?`<div class="left"><span>Il restera du frais : ${rest.length} produit${rest.length>1?'s':''}</span><button class="btn" ${at('clean')}>Tout finir</button></div>`:''}</div>`;
+}
 const V={
 repas(){
+  if(!wide()) return week();
   const miss=free(S.plan).length, r=sim(S.plan), rest=leftovers(S.plan,r);
   return `<div class="top"><h1>Repas</h1><div class="acts">${ib('tab','star','Carnet',{t:'carnet'})}${ib('settings','set','Réglages')}</div></div>
   <button class="btn pri" style="width:100%;max-width:420px" ${at('shuffle')}>${ic('re')}Mélanger</button>
@@ -417,10 +443,11 @@ const X={
   commit(); if(next==null)return toast('Trop de stock pour une semaine',b);
   openSheet('Il y en a trop',`<p class="mut">Même en remplissant bien les repas, ${S.days.length} jour${S.days.length>1?'s':''} ne suffisent pas : ${L().map(x=>esc(x.f.name)+' ('+esc(qt(x.v,x.f))+')').join(', ')}.</p><button class="btn pri" ${at('moreday',{i:next})}>Ajouter ${DAYS[next].toLowerCase()}</button><button class="btn" ${at('close')}>Laisser comme ça</button>`);},
  moreday(d){ closeSheet(); S.days=[...S.days,+d.i].sort((a,b)=>a-b); X.clean(); },
- ate(d){const m=M(d.day); if(m.ate){delete m.ate;delete m.q;return commit();}
+ ate(d){closeSheet();const m=M(d.day); if(m.ate){delete m.ate;delete m.q;return commit();}
   const b=snap(); m.q=sim(S.plan).q.get(m); m.ate=true;
   const r=sim(S.plan.filter(x=>x.ate)); for(const id in r.buy)S.bought[id]=(S.bought[id]||0)+r.buy[id];
   commit();toast('Retiré du stock',b);},
+ dayview(d){const m=M(d.day),r=sim(S.plan),Q=r.q.get(m);openSheet(DAYS[m.day],`<div><p class="mut num" style="margin:-12px 0 8px">${eur(priceOf(Q))}</p>${rows(m,Q,r.end.get(m),m.day)}</div><button class="btn pri" ${at('ate',d)}>${m.ate?'Pas encore mangé':'Mangé'}</button><div class="two">${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}</div><button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
  menu(d){const m=M(d.day);openSheet(DAYS[m.day],`${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer ce repas</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}<button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
  reroll(d){const b=snap(),m=M(d.day),rest=S.plan.filter(x=>x!==m),n=build(rest,[m.day],new Set([m.b,m.p]));closeSheet();if(n.length===rest.length)return toast('Aucun autre repas dans ce budget');S.plan=n;commit();toast(DAYS[m.day]+' changé',b);},
  lock(d){const m=M(d.day);m.lock=!m.lock;closeSheet();commit();},
@@ -479,6 +506,7 @@ const X={
 document.addEventListener('click',ev=>{const e=ev.target.closest('[data-a]');if(!e)return;if(e.dataset.a!=='undo'&&undo){undo=null;$('toast').hidden=true;}X[e.dataset.a]({...e.dataset},e,ev);});
 document.addEventListener('input',ev=>{const i=ev.target.id;if(i==='q'){query=ev.target.value;$('fl').innerHTML=foodList();}if(['f-pack','f-cnt','f-use'].includes(i))calc();
   if(i==='bud'){const v=num(ev.target.value);if(v>0&&v<=100){S.max=r2(v);save();render();}}});
+let wasWide=wide(); window.addEventListener('resize',()=>{ if(wide()!==wasWide){ wasWide=wide(); render(); } });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet)closeSheet();});
 S=load();
 if(!S.plan.length&&S.days.length){shuffle();save();}

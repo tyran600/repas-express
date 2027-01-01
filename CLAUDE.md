@@ -14,6 +14,11 @@ Appli perso en français (tutoiement). Style voulu : sombre, moderne, épuré.
 - Gardes : `S.work` (jours), repas froid sauf `S.gheat`. Budget du mois : `S.mb`.
 - Refusé par l'utilisateur : cuisson, conserves, tofu, rillettes, poivre.
 
+## Goûts, report et prix (version 9)
+- `S.votes` : clé du repas (`favKey`) à 1 ou -1, `f:<id>` à -1. `liking()` et `dislike()` les utilisent dans `score()`.
+- « Pas mangé, reporter » (`X.later`) décale les repas non mangés ; `S.dn` garde les jours habituels, remis à « Semaine finie ».
+- `f.ph` : historique des prix confirmés par l'utilisateur (jamais les estimations de `DEF`), comparés par unité dans `change()`.
+
 ## Fonctions qui dépendent de l'enveloppe (version 7)
 - Scan (`Scan.java`, `Code.java`, ZXing) : **uniquement pour les prix**, ne touche jamais au stock. Nom et prix suggérés par Open Food Facts / Open Prices.
 - Synchro téléphone et PC : Wi-Fi local, chiffrée, clé donnée par le QR du PC (`Sync.java` et `windows/sync.js`, même format). La fusion est dans `merge()` de `source/app.html` : tout nouveau champ de `S` doit y être ajouté.

@@ -72,6 +72,7 @@ h2{font-size:20px;font-weight:700}
 .pr{min-height:48px;padding:0 0 0 12px;text-align:right;font-weight:650;white-space:nowrap}
 .off .t{color:var(--mut)}
 .b{--c:var(--base)}.p_{--c:var(--prot)}.t_{--c:var(--touch)}.v_{--c:#b5dc5a}
+.btn.yes{color:var(--touch)}.btn.no{color:#ff9a8d}
 .dn{font-weight:650;font-size:17px;margin:-2px 0 4px;line-height:1.25}.rh{font-size:14px;color:var(--mut);font-weight:600;padding:14px 0 6px}.store .rh:first-of-type{padding-top:4px}
 .wj .gd{color:var(--touch);font-weight:650;display:block;line-height:1.1}.bar2{height:8px;border-radius:4px;background:var(--s2);margin:-14px 0 10px}.bar2 i{display:block;height:100%;border-radius:4px;background:var(--touch)}.bar2.over i{background:var(--prot)}
 .hist{border-top:1px solid var(--line);padding:14px 0}.hist li{margin:6px 0}.hist ul{padding-left:18px;color:var(--mut);font-size:15px}
@@ -115,7 +116,7 @@ input[type=text],input[type=search]{width:100%;height:50px;border-radius:13px;bo
 <div id="toast" role="status" hidden></div>
 <script>
 const N = window.RepasNative || null;
-const BUILD = 8; // numéro de version : changé par publier.py
+const BUILD = 9; // numéro de version : changé par publier.py
 const U = N&&N.checkUpdate ? N : window.RepasPC || null; // mises à jour depuis GitHub
 const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const CATS = {b:['Bases','b'],p:['Protéines','p_'],t:['Touches et sauces','t_']};
@@ -189,7 +190,7 @@ const RAY={x:'Pain',l:'Fruits et légumes',v:'Viandes et charcuterie',p:'Poisson
 const ray=f=>f.ray||(dix(f)>=0?INFO[dix(f)][2]:f.veg?'l':f.cat==='p'?(/saumon|truite|thon|poisson|crevette|surimi|maquereau|hareng|cabillaud|sardine/i.test(f.name)?'p':'v'):f.cat==='b'?(/pain|wrap|pita|bagel|naan|bun|toast/i.test(f.name)?'x':'e'):'e');
 const OLDPOR=[1,1,1,2,1,3,4,4,3,2,2,2,2,2,2,2,2,2,2,1,2,10,10,5,3,3,4,3,4,5,5,10,25,5,6,3,6,10];
 const fresh = () => ({v:2,foods:DEF.map((d,i)=>seed(i)),
- days:[0,1,2,3,4],max:4,equip:'all',plan:[],stock:{},bought:{},done:[],extras:[],favs:[],hist:[],spend:[],wk:0,dv:DEF.length,work:[],gheat:false,gonly:false,mb:0});
+ days:[0,1,2,3,4],max:4,equip:'all',plan:[],stock:{},bought:{},done:[],extras:[],favs:[],hist:[],spend:[],wk:0,dv:DEF.length,work:[],gheat:false,gonly:false,mb:0,votes:{}});
 
 /* ---------- sauvegarde ---------- */
 const KEY='repas-express';
@@ -203,7 +204,7 @@ function valid(o){
 }
 function upgrade(o){ // données de la version 1 : prix, favoris et semaines gardés
   if(!Array.isArray(o.spend)) o.spend=[]; if(typeof o.wk!=='number') o.wk=0;
-  if(!Array.isArray(o.work)) o.work=[]; o.gheat=!!o.gheat; o.gonly=!!o.gonly; if(typeof o.mb!=='number') o.mb=0;
+  if(!Array.isArray(o.work)) o.work=[]; o.gheat=!!o.gheat; o.gonly=!!o.gonly; if(typeof o.mb!=='number') o.mb=0; if(!isO(o.votes)) o.votes={};
   const has=new Set(o.foods.map(f=>f.id)); for(let i=o.dv||38;i<DEF.length;i++) if(!has.has('d'+i)) o.foods.push(seed(i)); o.dv=Math.max(o.dv||0,DEF.length); // nouveaux aliments
   if(o.v!==1) return o;
   o.foods.forEach(f=>{ const i=/^d\d+$/.test(f.id)?+f.id.slice(1):-1, d=DEF[i];
@@ -265,18 +266,23 @@ function dish(m){ // « Wrap poulet feta »
   const a=mealIds(m).map(F), t=a.filter(f=>f.cat==='t'), star=['d24','d25','d26','d23','d37','d33','d21','d28','d27','d22','d35','d36','d30'];
   const k=f=>{const i=star.indexOf(f.id);return i<0?(dix(f)<0&&!f.veg?-1:f.veg?40:50):i;}, best=t.slice().sort((x,y)=>k(x)-k(y))[0];
   return [short(F(m.b)),[...new Set(a.filter(f=>f.cat==='p').map(short))].join(' et '),best?short(best):''].filter(Boolean).join(' '); }
+// pouces : 'clé du repas' -> 1 ou -1, 'f:aliment' -> -1. On en tire ce qu'il faut proposer plus ou moins.
+function liking(){ const f={},pr={},no=new Set(); for(const k in S.votes){ const v=S.votes[k]; if(k.startsWith('f:')){ f[k.slice(2)]=(f[k.slice(2)]||0)-3; continue; }
+    const a=k.split('|'); if(v<0) no.add(k); else a.forEach(i=>f[i]=(f[i]||0)+.5); for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){const q=[a[i],a[j]].sort().join();pr[q]=(pr[q]||0)+v;} }
+  return {f,pr,no,any:Object.keys(S.votes).length>0}; }
+function dislike(m,K){ const a=mealIds(m); let s=K.no.has(favKey(m))?40:0; for(const i of a) s-=Math.max(-6,Math.min(1.5,K.f[i]||0)); for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++) s-=Math.max(-2.5,Math.min(1.5,K.pr[[a[i],a[j]].sort().join()]||0)); return s; }
 let prevPairs=new Set(); // couples de la semaine affichée, à éviter quand on mélange
 function recent(){ // aliments et couples des trois dernières semaines : plus c'est récent, plus on évite
   const w={},pairs={}; S.hist.slice(0,3).forEach((h,k)=>h.meals.forEach(m=>{ const c=[2.4,1.2,.5][k];
     [m.b,m.p,...m.t].forEach(id=>w[id]=Math.max(w[id]||0,F(id)&&F(id).cat==='p'?c*3:c)); pairs[m.b+m.p]=Math.max(pairs[m.b+m.p]||0,c*3); })); return {w,pairs}; }
-function score(plan,taste,avoid,rec){
-  const r=sim(plan); let s=0;
+function score(plan,taste,avoid,rec,K){
+  const r=sim(plan); let s=0; K=K||liking();
   for(const {f,v} of leftovers(plan,r)) if(!f.off) s+=14+15*v/f.cnt*f.pack;
   for(const id in r.buy){ const f=F(id); s+=.12*r.buy[id]*f.pack; if(f.keep&&f.cat==='t'&&r.left[id]>E) s+=1; }
   s+=.5*r.extra;
   for(const id in r.left) s+=taste[id]||0;
   const o=plan.slice().sort((a,b)=>a.day-b.day), n={}, pr={};
-  o.forEach((m,i)=>{ const k=m.b+m.p, fix=m.lock||m.ate; if(!fix){ s+=7*clash(m); const v=m.t.filter(t=>F(t).veg).length; s+=v===1?0:v?2:3.5; } if(!fits(priceOf(r.q.get(m)))) s+=fix?0:60; if(avoid&&(avoid.has(m.b)||avoid.has(m.p))&&!fix)s+=8;
+  o.forEach((m,i)=>{ const k=m.b+m.p, fix=m.lock||m.ate; if(!fix){ s+=7*clash(m); if(K.any)s+=dislike(m,K); const v=m.t.filter(t=>F(t).veg).length; s+=v===1?0:v?2:3.5; } if(!fits(priceOf(r.q.get(m)))) s+=fix?0:60; if(avoid&&(avoid.has(m.b)||avoid.has(m.p))&&!fix)s+=8;
     if(pr[k])s+=6; pr[k]=1; if(!fix){ if(rec&&rec.pairs[k])s+=rec.pairs[k]; if(prevPairs.has(k))s+=2.5; }
     n[m.b]=(n[m.b]||0)+1; n[m.p]=(n[m.p]||0)+1; if(n[m.b]>1)s+=2.2*(n[m.b]-1); if(n[m.p]>1)s+=1.2; if(n[m.p]>2)s+=5;
     m.t.forEach(t=>{n[t]=(n[t]||0)+1; if(n[t]>2)s+=1.2*(n[t]-2);});
@@ -290,12 +296,12 @@ function build(fixed,days,avoid){ // remplit les jours libres et cherche la sema
   // produits frais déjà chez toi : on peut en ajouter un de plus dans un repas pour les finir
   const X2=S.foods.filter(f=>!f.keep&&!f.off&&!f.del&&f.cat!=='b'&&start(f.id)>E).map(f=>f.id);
   const ok=m=>{const a=mealIds(m);return new Set(a).size===a.length&&m.t.filter(x=>F(x).cat==='p').length<=1&&m.t.some(x=>F(x).cat==='t'&&!F(x).veg)&&Bd[m.day].includes(m.b);};
-  const rec=recent(), taste={}; S.foods.forEach(f=>taste[f.id]=start(f.id)>0?0:Math.random()*2.5+(rec.w[f.id]||0));
+  const rec=recent(), K=liking(), taste={}; S.foods.forEach(f=>taste[f.id]=start(f.id)>0?0:Math.random()*2.5+(rec.w[f.id]||0));
   const rnd=d=>{const t=[pick(Tn)];if(Tv.length)t.push(pick(Tv));if(Tn.length>1&&Math.random()<.3){const x=pick(Tn);if(!t.includes(x))t.push(x);}return {day:d,b:pick(Bd[d]),p:pick(Pr),t,lock:false};};
   let best=null,bs=Infinity;
   const clean=()=>{const pl=[...fixed,...best];return !leftovers(pl,sim(pl)).some(x=>!x.f.off);};
   for(let k=0;k<16&&(k<4||!clean());k++){ // insiste tant qu'il reste du frais
-    let cur=days.map(rnd),cs=score([...fixed,...cur],taste,avoid,rec);
+    let cur=days.map(rnd),cs=score([...fixed,...cur],taste,avoid,rec,K);
     for(let i=0;i<900;i++){
       const nx=cur.map(m=>({...m,t:m.t.slice()})),m=pick(nx),z=Math.random(),T0=2*(1-i/900);
       if(X2.length&&Math.random()<.2){ if(m.t.length<4)m.t.push(pick(X2)); else m.t.splice(Math.floor(Math.random()*3),1); }
@@ -305,7 +311,7 @@ function build(fixed,days,avoid){ // remplit les jours libres et cherche la sema
       else if(z<.9){const c=Math.random()<.5?'p':'b',a=m[c],x=pick(c==='p'?Pr:Bd[m.day]);nx.forEach(y=>{if(y[c]===a)y[c]=x;});}
       else {const c=Math.random()<.5?'p':'b',y=pick(nx),a=m[c];m[c]=y[c];y[c]=a;}
       if(!nx.every(ok)) continue;
-      const ns=score([...fixed,...nx],taste,avoid,rec)+nx.reduce((a,x)=>a+Math.max(0,x.t.filter(y=>F(y).cat==='t'&&!F(y).veg).length-1)*.8+x.t.filter(y=>F(y).cat==='p').length*1.5,0);
+      const ns=score([...fixed,...nx],taste,avoid,rec,K)+nx.reduce((a,x)=>a+Math.max(0,x.t.filter(y=>F(y).cat==='t'&&!F(y).veg).length-1)*.8+x.t.filter(y=>F(y).cat==='p').length*1.5,0);
       if(ns<=cs||Math.random()<Math.exp((cs-ns)/(T0+.01))){cur=nx;cs=ns;}
       if(cs<bs){bs=cs;best=cur;}
     }
@@ -357,13 +363,23 @@ function months(){ const l=S.spend.map(x=>({...x})), w=weekSpent(); if(w>0) l.pu
 const mName=k=>{const t=new Date(+k.slice(0,4),+k.slice(5)-1,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});return t[0].toUpperCase()+t.slice(1);};
 const dName=d=>new Date(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8)).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
 
+/* ---------- prix : seuls ceux confirmés par l'utilisateur comptent, pas mes estimations de départ ---------- */
+function notePrice(f,v,c){ // à appeler avant de changer f.pack et f.cnt
+  const d=iso(new Date()), i=dix(f); let h=(f.ph||[]).slice();
+  if(!h.length&&!(i>=0&&f.pack===DEF[i][2])) h.push({v:f.pack,c:f.cnt});
+  const l=h[h.length-1]; if(l&&Math.abs(l.v/l.c-v/c)<1e-6){ l.d=d; l.v=v; l.c=c; } else if(l&&l.d===d&&h.length>1) h[h.length-1]={v,c,d}; else h.push({v,c,d});
+  return h.slice(-12); }
+function change(f){ const h=f.ph||[]; if(h.length<2) return null; const a=h[h.length-2],b=h[h.length-1],pc=(b.v/b.c)/(a.v/a.c)-1; return isFinite(pc)&&Math.abs(pc)>=.005?{a,b,pc,same:a.c===b.c}:null; }
+const pct=c=>(c.pc>0?'+':'−')+nb(Math.abs(c.pc)*100)+' %';
+
 /* ---------- affichage ---------- */
-const P={scan:'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8v8M12 8v8M16 8v8',euro:'M17.5 7A7 7 0 1 0 17.5 17M4 10.500h9M4 13.500h9',repas:'M3 7h18v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM12 7v13M12 13h9M7 3.5h10',cart:'M3 4h2.5l2.2 11h10.6L21 7.5H6.2M9 20h.01M17 20h.01',box:'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',re:'M20 11A8 8 0 0 0 6 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14 4.7l2-2.2M20 20v-4.500h-4.500',lock:'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11',set:'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500v5M8 14.500v5',x:'M6 6l12 12M18 6L6 18',ok:'M5 12.500l4.500 4.500L19 7.500',plus:'M12 5v14M5 12h14',share:'M12 15V4M8 7.500L12 3.500l4 4M5 13v7h14v-7',copy:'M9 9h11v11H9zM5 15H4V4h11v1',dots:'M5 12h.01M12 12h.01M19 12h.01'};
+const P={scan:'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8v8M12 8v8M16 8v8',euro:'M17.5 7A7 7 0 1 0 17.5 17M4 10.500h9M4 13.500h9',repas:'M3 7h18v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM12 7v13M12 13h9M7 3.5h10',cart:'M3 4h2.5l2.2 11h10.6L21 7.5H6.2M9 20h.01M17 20h.01',box:'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',re:'M20 11A8 8 0 0 0 6 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14 4.7l2-2.2M20 20v-4.500h-4.500',lock:'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11',set:'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500v5M8 14.500v5',x:'M6 6l12 12M18 6L6 18',ok:'M5 12.500l4.500 4.500L19 7.500',plus:'M12 5v14M5 12h14',share:'M12 15V4M8 7.500L12 3.500l4 4M5 13v7h14v-7',copy:'M9 9h11v11H9zM5 15H4V4h11v1',up:'M7 11v9H4v-9zM7 11l4-7a2.500 2.500 0 0 1 2.300 3.200L12.500 10H18a2 2 0 0 1 2 2.400l-1.200 6A2 2 0 0 1 16.800 20H7',down:'M7 13V4H4v9zM7 13l4 7a2.500 2.500 0 0 0 2.300-3.200L12.500 14H18a2 2 0 0 0 2-2.400l-1.200-6A2 2 0 0 0 16.800 4H7',dots:'M5 12h.01M12 12h.01M19 12h.01'};
 const ic=(k,fill)=>`<svg viewBox="0 0 24 24" aria-hidden="true"${fill?' style="fill:currentColor"':k==='dots'?' style="stroke-width:3"':''}><path d="${P[k]}"/></svg>`;
 const at=(a,o={})=>`data-a="${a}"`+Object.entries(o).map(([k,v])=>` data-${k}="${esc(v)}"`).join('');
 const ib=(a,i,l,o)=>`<button class="ib" ${at(a,o)} aria-label="${l}" title="${l}">${ic(i)}</button>`;
 let tab=window.innerWidth>=860?'courses':'repas', query='', sheet=null;
 const $=i=>document.getElementById(i);
+const thumbs=m=>{const v=S.votes[favKey(m)];return `<div class="two"><button class="btn ${v>0?'yes':''}" aria-pressed="${v>0}" ${at('like',{day:m.day})}>${ic('up',v>0)}J’aime</button><button class="btn ${v<0?'no':''}" aria-pressed="${v<0}" ${at('nolike',{day:m.day})}>${ic('down',v<0)}J’aime pas</button></div>`;};
 const rows=(m,Q,Z,day)=>mealIds(m).sort((a,b)=>'bpvt'.indexOf(grp(F(a)))-'bpvt'.indexOf(grp(F(b)))).map(id=>{const f=F(id);return `<button class="fr ${cl(f)}" ${at('food',{id,day})}><span>${esc(f.name)}</span><small class="num ${Z&&Z[id]?'end':''}">${esc(qt(Q?Q[id]:f.use,f))}${Z&&Z[id]?', fini':''}</small></button>`;}).join('');
 function guardSheet(after){
   const ch=(on,a,o,t)=>`<button class="chip ${on?'on':''}" aria-pressed="${on}" ${at(a,{...o,after:after?1:''})}>${t}</button>`;
@@ -406,7 +422,8 @@ depenses(){
   const line=x=>`<div class="li"><button class="ck" ${at(x.now?'tab':'spend',x.now?{t:'courses'}:{id:x.id})}><span><span class="t">${x.now?'Courses en cours':esc(x.n||'Courses')}</span><small>${dName(x.d)}</small></span></button><button class="pr num" ${at(x.now?'tab':'spend',x.now?{t:'courses'}:{id:x.id})}>${eur(x.v)}</button></div>`;
   return `<div class="list"><div class="top"><h1>Dépenses</h1><div class="acts">${ib('spend','plus','Ajouter une dépense')}${ib('tab','x','Fermer',{t:'courses'})}</div></div>
   <p class="mut">${mName(c.k)}</p><p class="big num">${eur(c.v)}</p>${S.mb?`<div class="bar2 ${c.v>S.mb?'over':''}"><i style="width:${Math.min(100,Math.round(c.v/S.mb*100))}%"></i></div>`:''}<button class="btn" style="margin-bottom:20px" ${at('mbud')}>${S.mb?(c.v>S.mb?`Dépassé de ${eur(c.v-S.mb)}`:`Reste ${eur(S.mb-c.v)}`)+` sur ${eur(S.mb)}`:'Fixer un budget par mois'}</button>${c.l.length?c.l.map(line).join(''):'<p class="mut">Rien ce mois-ci. Ce que tu coches dans Courses est compté ici.</p>'}
-  ${ms.length>1?`<h2 style="margin:34px 0 10px">Mois passés</h2>${ms.slice(1).map(m=>`<details class="hist"><summary><span class="mr num"><span>${mName(m.k)}</span><b>${eur(m.v)}</b></span><span class="mb"><i style="width:${Math.round(m.v/top*100)}%"></i></span></summary>${m.l.map(line).join('')}</details>`).join('')}`:''}</div>`;
+  ${ms.length>1?`<h2 style="margin:34px 0 10px">Mois passés</h2>${ms.slice(1).map(m=>`<details class="hist"><summary><span class="mr num"><span>${mName(m.k)}</span><b>${eur(m.v)}</b></span><span class="mb"><i style="width:${Math.round(m.v/top*100)}%"></i></span></summary>${m.l.map(line).join('')}</details>`).join('')}`:''}
+  ${(l=>l.length?`<h2 style="margin:34px 0 10px">Prix qui ont changé</h2>${l.map(({f,c})=>`<div class="li"><button class="ck" ${at('edit',{id:f.id})}><span><span class="t">${esc(f.name)}</span><small class="num">${c.same?`${eur(c.a.v)} avant, ${eur(c.b.v)} maintenant`:`${eur(c.a.v)} les ${esc(qt(c.a.c,f))} avant, ${eur(c.b.v)} les ${esc(qt(c.b.c,f))}`}</small></span></button><button class="pr num" style="color:${c.pc>0?'#ff9a8d':'var(--touch)'}" ${at('edit',{id:f.id})}>${pct(c)}</button></div>`).join('')}`:'')(S.foods.filter(f=>!f.del).map(f=>({f,c:change(f)})).filter(x=>x.c).sort((x,y)=>(y.c.b.d||'').localeCompare(x.c.b.d||'')))}</div>`;
 },
 stock(){
   return `<div class="list"><div class="top"><h1>Stock</h1><div class="acts">${ib('edit','plus','Nouvel aliment')}</div></div>
@@ -415,6 +432,7 @@ stock(){
 carnet(){
   return `<div class="top"><h1>Carnet</h1><div class="acts">${ib('tab','x','Fermer',{t:'repas'})}</div></div>
   <h2>Favoris</h2>${S.favs.length?`<div class="meals">${S.favs.map((m,i)=>`<article class="meal"><div class="mh"><span class="p num" style="margin-left:0">${eur(mealIds(m).reduce((s,id)=>s+unit(F(id)),0))}</span><button class="ib pin" ${at('unfav',{i})} aria-label="Retirer des favoris">${ic('star',1)}</button></div><p class="dn">${esc(dish(m))}</p>${rows(m,null,null,-1)}<button class="btn" style="margin-top:10px" ${at('place',{i})}>Mettre cette semaine</button></article>`).join('')}</div>`:'<p class="mut" style="margin-top:6px">Aucun favori pour l’instant.</p>'}
+  ${(l=>l.length?`<h2 style="margin:34px 0 6px">Mes goûts</h2>${l.map(k=>{const v=S.votes[k],ids=k.startsWith('f:')?[k.slice(2)]:k.split('|'),t=k.startsWith('f:')?F(ids[0]).name:dish({b:ids[0],p:ids[1],t:ids.slice(2)});return `<div class="li"><span class="ck" style="color:${v>0?'var(--touch)':'#ff9a8d'}">${ic(v>0?'up':'down',1)}<span class="t" style="color:var(--tx)">${esc(t)}</span></span>${ib('unvote','x','Retirer cet avis',{k})}</div>`;}).join('')}`:'')(Object.keys(S.votes).filter(k=>(k.startsWith('f:')?[k.slice(2)]:k.split('|')).every(i=>F(i))))}
   <h2 style="margin:34px 0 12px">Semaines passées</h2>${S.hist.length?S.hist.map((h,i)=>`<details class="hist"><summary class="num">${esc(h.date)}, ${eur(h.total)}</summary><ul>${h.meals.map(m=>`<li><b>${DAYS[m.day]}</b> : ${m.names.map(esc).join(', ')}</li>`).join('')}</ul><div class="row" style="margin-top:12px"><button class="btn" ${at('reuse',{i})}>Refaire</button><button class="btn red" ${at('delhist',{i})}>Supprimer</button></div></details>`).join(''):'<p class="mut">Aucune semaine terminée.</p>'}`;
 }};
 function foodList(){
@@ -524,9 +542,9 @@ function merge(b,l,r){
   const obj=(x,y,z)=>{const o={};new Set([...Object.keys(z||{}),...Object.keys(y||{})]).forEach(k=>{const v=one((x||{})[k],(y||{})[k],(z||{})[k]);if(v!==undefined)o[k]=v;});return o;};
   const byId=(x,y,z)=>{const m=a=>Object.fromEntries((a||[]).map(e=>[e.id,e])),X=m(x),Y=m(y),Z=m(z);return [...new Set([...z,...y].map(e=>e.id))].map(k=>X[k]&&Y[k]&&Z[k]?obj(X[k],Y[k],Z[k]):one(X[k],Y[k],Z[k])).filter(Boolean);};
   const set=(x,y,z,key)=>{const X=new Set(x.map(key)),Y=new Set(y.map(key)),Z=new Set(z.map(key)),seen=new Set();return [...(L?[...y,...z]:[...z,...y])].filter(e=>{const k=key(e);if(seen.has(k))return false;seen.add(k);return X.has(k)?Y.has(k)&&Z.has(k):true;});};
-  const o={...r,...l,foods:byId(b.foods,l.foods,r.foods),max:one(b.max,l.max,r.max),equip:one(b.equip,l.equip,r.equip),mb:one(b.mb,l.mb,r.mb)||0,gheat:!!one(b.gheat,l.gheat,r.gheat),gonly:!!one(b.gonly,l.gonly,r.gonly),
+  const o={...r,...l,foods:byId(b.foods,l.foods,r.foods),max:one(b.max,l.max,r.max),equip:one(b.equip,l.equip,r.equip),mb:one(b.mb,l.mb,r.mb)||0,votes:obj(b.votes,l.votes,r.votes),gheat:!!one(b.gheat,l.gheat,r.gheat),gonly:!!one(b.gonly,l.gonly,r.gonly),
     hist:set(b.hist,l.hist,r.hist,JSON.stringify).slice(0,52),favs:set(b.favs,l.favs,r.favs,favKey),spend:byId(b.spend||[],l.spend||[],r.spend||[])};
-  const G=['wk','days','plan','stock','bought','done','extras','bd','work'], take=s=>G.forEach(k=>{if(s[k]===undefined)delete o[k];else o[k]=s[k];});
+  const G=['wk','days','plan','stock','bought','done','extras','bd','work','dn'], take=s=>G.forEach(k=>{if(s[k]===undefined)delete o[k];else o[k]=s[k];});
   if(l.wk!==r.wk) take(l.wk===b.wk?r:r.wk===b.wk?l:l.wk>r.wk?l:r); // une semaine terminée se reprend en bloc
   else {
     const comp=p=>JSON.stringify(p.map(m=>[m.day,m.b,m.p,m.t])), B=Object.fromEntries(b.plan.map(m=>[m.day,m]));
@@ -534,6 +552,7 @@ function merge(b,l,r){
     else o.plan=one(b.plan,l.plan,r.plan);
     o.days=eq(o.plan,l.plan)&&!eq(o.plan,r.plan)?l.days:eq(o.plan,r.plan)&&!eq(o.plan,l.plan)?r.days:one(b.days,l.days,r.days);
     o.work=(one(b.work,l.work,r.work)||[]).filter(x=>o.days.includes(x));
+    const q=eq(o.days,l.days)&&!eq(o.days,r.days)?l.dn:eq(o.days,r.days)&&!eq(o.days,l.days)?r.dn:one(b.dn,l.dn,r.dn); if(q)o.dn=q;else delete o.dn;
     o.stock=obj(b.stock,l.stock,r.stock); o.bought=obj(b.bought,l.bought,r.bought); o.done=set(b.done,l.done,r.done,x=>x); o.extras=byId(b.extras,l.extras,r.extras);
     const d=one(b.bd,l.bd,r.bd); if(d)o.bd=d;else delete o.bd;
   }
@@ -588,9 +607,10 @@ function endWeek(all){
   if(eaten.length){ S.hist.unshift({date:new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}),total:eaten.reduce((s,m)=>s+priceOf((all?rr:r).q.get(m)),0),meals:eaten.map(m=>({day:m.day,b:m.b,p:m.p,t:m.t.slice(),names:mealIds(m).map(i=>F(i).name)}))}); S.hist.length=Math.min(S.hist.length,52); }
   let v=weekSpent(); for(const id in r.buy) v+=r.buy[id]*F(id).pack; v=r2(v); // ce qui a été mangé a forcément été acheté
   if(v>0) S.spend.push({id:'s'+Date.now(),d:S.bd||iso(new Date()),v}); delete S.bd; S.wk++;
+  if(S.dn){S.days=S.dn.days;S.work=S.dn.work;delete S.dn;}
   S.stock=ns;S.bought={};S.done=[];S.extras=[];S.plan=[];shuffle();closeSheet();commit();scrollTo(0,0);toast('Nouvelle semaine, stock à jour',b); if(S.work.length) guardSheet(true);
 }
-function regard(){ if(S.gonly&&S.work.length)S.days=S.work.slice(); S.plan=S.plan.filter(m=>m.ate||S.days.includes(m.day)); shuffle(); commit(); }
+function regard(){ delete S.dn; if(S.gonly&&S.work.length)S.days=S.work.slice(); S.plan=S.plan.filter(m=>m.ate||S.days.includes(m.day)); shuffle(); commit(); }
 const X={
  tab(d){tab=d.t;query='';render();scrollTo(0,0);},
  bg(d,e,ev){if(ev.target===e)closeSheet();}, close:closeSheet,
@@ -605,8 +625,8 @@ const X={
   const b=snap(); m.q=sim(S.plan).q.get(m); m.ate=true;
   const r=sim(S.plan.filter(x=>x.ate)); for(const id in r.buy)S.bought[id]=(S.bought[id]||0)+r.buy[id]; noteBuy();
   commit();toast('Retiré du stock',b);},
- dayview(d){const m=M(d.day),r=sim(S.plan),Q=r.q.get(m);openSheet(DAYS[m.day],`<div><p class="dn" style="margin-top:-10px">${esc(dish(m))}</p><p class="mut num" style="margin:0 0 8px">${eur(priceOf(Q))}${S.work.includes(m.day)?', garde : à emporter':''}</p>${rows(m,Q,r.end.get(m),m.day)}</div><button class="btn pri" ${at('ate',d)}>${m.ate?'Pas encore mangé':'Mangé'}</button><div class="two">${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}</div><button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
- menu(d){const m=M(d.day);openSheet(DAYS[m.day],`${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer ce repas</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}<button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
+ dayview(d){const m=M(d.day),r=sim(S.plan),Q=r.q.get(m);openSheet(DAYS[m.day],`<div><p class="dn" style="margin-top:-10px">${esc(dish(m))}</p><p class="mut num" style="margin:0 0 8px">${eur(priceOf(Q))}${S.work.includes(m.day)?', garde : à emporter':''}</p>${rows(m,Q,r.end.get(m),m.day)}</div><button class="btn pri" ${at('ate',d)}>${m.ate?'Pas encore mangé':'Mangé'}</button>${thumbs(m)}${m.ate?'':`<button class="btn" ${at('later',d)}>Pas mangé, reporter</button>`}<div class="two">${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}</div><button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
+ menu(d){const m=M(d.day);openSheet(DAYS[m.day],`${thumbs(m)}${m.ate?'':`<button class="btn" ${at('later',d)}>Pas mangé, reporter</button>`}${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer ce repas</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}<button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
  reroll(d){const b=snap(),m=M(d.day),rest=S.plan.filter(x=>x!==m),n=build(rest,[m.day],new Set([m.b,m.p]));closeSheet();if(n.length===rest.length)return toast('Aucun autre repas dans ce budget');S.plan=n;commit();toast(DAYS[m.day]+' changé',b);},
  lock(d){const m=M(d.day);m.lock=!m.lock;closeSheet();commit();},
  fav(d){const m=M(d.day),k=favKey(m),was=isFav(m);if(was)S.favs=S.favs.filter(f=>favKey(f)!==k);else S.favs.unshift({b:m.b,p:m.p,t:m.t.slice()});closeSheet();commit();toast(was?'Favori retiré':'Ajouté au carnet');},
@@ -632,6 +652,22 @@ const X={
  guards(){guardSheet();},
  gday(d){const i=+d.i;S.work=S.work.includes(i)?S.work.filter(x=>x!==i):[...S.work,i].sort((a,b)=>a-b);if(S.work.includes(i)&&!S.days.includes(i))S.days=[...S.days,i].sort((a,b)=>a-b);regard();guardSheet(d.after);},
  gopt(d){S[d.k]=!S[d.k];regard();guardSheet(d.after);},
+ like(d){const m=M(d.day),k=favKey(m),b=snap(),on=S.votes[k]>0; if(on)delete S.votes[k]; else{S.votes[k]=1;mealIds(m).forEach(i=>delete S.votes['f:'+i]);} closeSheet();commit();toast(on?'Avis retiré':'Noté, il reviendra plus souvent',b);},
+ nolike(d){const m=M(d.day),k=favKey(m); if(S.votes[k]<0){const b=snap();delete S.votes[k];closeSheet();commit();return toast('Avis retiré',b);}
+  openSheet('Qu’est-ce qui ne va pas ?',`<button class="btn pri" ${at('no',{day:d.day,f:''})}>Le mélange</button>${mealIds(m).map(i=>`<button class="btn" ${at('no',{day:d.day,f:i})}>${esc(F(i).name)}</button>`).join('')}<p class="mut">Un aliment que tu n’aimes pas sera proposé beaucoup moins. Pour ne plus jamais le voir, utilise « Ne plus proposer ».</p>`);},
+ no(d){const b=snap(),m=M(d.day);if(d.f)S.votes['f:'+d.f]=-1;else S.votes[favKey(m)]=-1;closeSheet();
+  if(!m.ate&&!m.lock){ const rest=S.plan.filter(x=>x!==m); let ok=false; if(d.f) ok=swapFood(m,d.f); if(!ok){const n=build(rest,[m.day],d.f?null:new Set([m.b,m.p]));if(n.length>rest.length){S.plan=n;ok=true;}} commit(); return toast(ok?'Noté, et le repas est changé':'Noté',b); }
+  commit();toast('Noté, il reviendra moins',b);},
+ unvote(d){const b=snap();delete S.votes[d.k];commit();toast('Avis retiré',b);},
+ later(d){ // décale les repas pas encore mangés d'un jour, sans rien jeter
+  const b=snap(), day=+d.day, mv=S.plan.filter(m=>!m.ate&&m.day>=day).sort((x,y)=>x.day-y.day), busy=new Set(S.plan.filter(m=>m.ate).map(m=>m.day));
+  let to=S.days.filter(x=>x>day&&!busy.has(x)); for(let x=Math.max(day,...S.days)+1;x<7&&to.length<mv.length;x++) if(!busy.has(x))to.push(x);
+  const fitsDay=(m,x)=>!S.work.includes(x)||S.gheat||F(m.b).cold; let best=null,bc=1e9; const n=Math.min(mv.length,to.length);
+  const go=(i,left,acc,c)=>{ if(c>=bc)return; if(i===n){best=acc;bc=c;return;} left.forEach((m,j)=>go(i+1,left.filter(y=>y!==m),[...acc,m],c+j+(fitsDay(m,to[i])?0:50))); }; go(0,mv,[],0);
+  if(!S.dn)S.dn={days:S.days.slice(),work:S.work.slice()};
+  const lost=mv.filter(m=>!(best||[]).includes(m)); S.plan=[...S.plan.filter(m=>m.ate),...(best||[]).map((m,i)=>({...m,day:to[i]}))].sort((x,y)=>x.day-y.day);
+  S.days=[...new Set([...S.days.filter(x=>x!==day),...to.slice(0,n)])].sort((x,y)=>x-y).filter(x=>x<day||S.plan.some(m=>m.day===x)); S.work=S.work.filter(x=>S.days.includes(x));
+  closeSheet();commit();toast(lost.length?`Reporté. ${dish(lost[0])} ne rentre plus : ce que tu as acheté reste en stock`:'Reporté au '+DAYS[S.plan.find(m=>favKey(m)===favKey(mv[0])&&!m.ate).day].toLowerCase(),b);},
  mbud(){openSheet('Budget du mois',`${fld('f-pack','Budget par mois (€)',S.mb?plain(S.mb):'',1)}<p class="mut">Il repart à zéro chaque mois.</p><p class="err" id="f-err" role="alert"></p><div class="row">${S.mb?`<button class="btn red" ${at('savemb',{off:1})}>Enlever</button>`:''}<button class="btn pri" ${at('savemb')}>Enregistrer</button></div>`);},
  savemb(d){const v=d.off?0:num($('f-pack').value); if(!d.off&&!(v>0&&v<100000))return err('Le montant n’est pas valide.','f-pack'); S.mb=r2(v);closeSheet();commit();},
  scan(){N.scan('price');},
@@ -639,7 +675,7 @@ const X={
  usep(d){$('f-pack').value=plain(+d.v);calc();},
  scannew(d){const n=scanInfo&&scanInfo.code===d.code&&scanInfo.name||'';editSheet();$('f-name').value=n;sheet.code=d.code;},
  savescan(d){const f=F(d.id),p=num($('f-pack').value),c=num($('f-cnt').value); if(!(p>0&&p<1000))return err('Le prix n’est pas valide.','f-pack'); if(!(c>0&&c<1e5))return err('Indique combien il y en a dans un paquet.','f-cnt');
-  const b=snap(),was=live(f.id); S.foods.forEach(x=>{if(x.codes)x.codes=x.codes.filter(y=>y!==d.code);}); f.codes=[...(f.codes||[]),d.code]; f.pack=r2(p); if(c!==f.cnt){f.cnt=c;setLive(f.id,was);} closeSheet();commit();toast('Prix enregistré : '+eur(f.pack),b);},
+  const b=snap(),was=live(f.id); S.foods.forEach(x=>{if(x.codes)x.codes=x.codes.filter(y=>y!==d.code);}); f.codes=[...(f.codes||[]),d.code]; const h0=(f.ph||[]).length; f.ph=notePrice(f,r2(p),c); const ch=f.ph.length>h0?change(f):null; f.pack=r2(p); if(c!==f.cnt){f.cnt=c;setLive(f.id,was);} closeSheet();commit();toast(eur(f.pack)+(ch?', '+pct(ch)+' depuis la dernière fois':' enregistré'),b);},
  pair(){ if(N&&N.scan)return N.scan('pair'); window.RepasPC.pair().then(q=>openSheet('Relier le téléphone',`<div class="qr">${q.svg}</div><p class="mut">Sur le téléphone : Repas Express, réglages, « Relier au PC », puis vise ce code. Les deux doivent être sur le même Wi-Fi. Si Windows demande une autorisation, accepte pour les réseaux privés.</p>`)); },
  unpair(){ (N||window.RepasPC).unpair(); N&&N.put('base',''); syncMsg=''; closeSheet(); toast('Synchro arrêtée'); },
  syncgo(){ asked2=true; toast('Synchro en cours'); syncNow(); },
@@ -658,7 +694,7 @@ const X={
   if(cat==='b'&&!on('f-cold')&&!on('f-hot'))return err('Choisis froide, chaude ou les deux.','f-cold');
   const b=snap(),old=d.id&&F(d.id),v={cat,name,pack:r2(pack),cnt,use,unit:$('f-unit').value.trim(),store:$('f-store').value.trim()||'Lidl',keep:on('f-keep'),cold:cat!=='b'||on('f-cold'),hot:cat!=='b'||on('f-hot'),off:on('f-off'),veg:gk==='v'}; if(ry&&(!old||ry.dataset.v!==ray(old)))v.ray=ry.dataset.v;
   const was=old?live(old.id):0, touched=!old||Math.abs(st-Math.round(was*10)/10)>E;
-  if(old&&old.cat===cat){ const o=old.off; Object.assign(old,v); setLive(old.id,touched?st:was); if(v.off&&!o)removeFromPlan(old.id); }
+  if(old&&old.cat===cat){ const o=old.off; if(Math.abs(old.pack-v.pack)>.001||Math.abs(old.cnt-v.cnt)>E)old.ph=notePrice(old,v.pack,v.cnt); Object.assign(old,v); setLive(old.id,touched?st:was); if(v.off&&!o)removeFromPlan(old.id); }
   else { const id='u'+Date.now(); S.foods.push({id,tag:'',del:false,...v,...(sheet&&sheet.code?{codes:[sheet.code]}:old&&old.codes?{codes:old.codes}:{})}); if(st)S.stock[id]=st;
     if(old){ old.del=true; S.favs=S.favs.filter(m=>!mealIds(m).includes(old.id)); removeFromPlan(old.id); delete S.stock[old.id]; } }
   closeSheet();commit();toast('Enregistré',b);},
@@ -675,7 +711,7 @@ const X={
  maj(){asked=true;toast('Recherche en cours');U.checkUpdate(BUILD);},
  majgo(){U.restart();},
  majapp(){$('toast').hidden=true;U.openDownload();},
- day(d){const i=+d.i;S.days=S.days.includes(i)?S.days.filter(x=>x!==i):[...S.days,i].sort((a,b)=>a-b);S.work=S.work.filter(x=>S.days.includes(x));S.gonly=false;syncDays();if(leftovers(S.plan,sim(S.plan)).length)shuffle();commit();settingsSheet();},
+ day(d){const i=+d.i;delete S.dn;S.days=S.days.includes(i)?S.days.filter(x=>x!==i):[...S.days,i].sort((a,b)=>a-b);S.work=S.work.filter(x=>S.days.includes(x));S.gonly=false;syncDays();if(leftovers(S.plan,sim(S.plan)).length)shuffle();commit();settingsSheet();},
  bud(d){S.max=Math.min(100,Math.max(.5,r2(S.max+ +d.d)));commit();settingsSheet();},
  eq(d){S.equip=d.v;shuffle();commit();settingsSheet();},
  export(){const j=snap(),n='repas-express-sauvegarde.json'; if(N)return N.exportFile(n,j); const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j],{type:'application/json'}));a.download=n;a.click();},

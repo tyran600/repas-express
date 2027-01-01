@@ -36,7 +36,7 @@ public class Main extends Activity {
   /* Mises à jour : la page vient de GitHub, sa somme SHA-256 est vérifiée, et si une nouvelle page ne démarre pas
      l'appli revient toute seule à celle d'origine. */
   static final String BASE="https://raw.githubusercontent.com/tyran600/repas-express/main/";
-  static final int ASSET_BUILD=7;
+  static final int ASSET_BUILD=10;
   android.content.SharedPreferences up(){ return getSharedPreferences("maj",0); }
   static byte[] all(InputStream i) throws IOException { try{ ByteArrayOutputStream o=new ByteArrayOutputStream(); byte[] k=new byte[16384]; int n; while((n=i.read(k))>0){ o.write(k,0,n); if(o.size()>8000000) throw new IOException(); } return o.toByteArray(); } finally { i.close(); } }
   static byte[] get(String f) throws IOException { HttpURLConnection h=(HttpURLConnection)new URL(BASE+f+"?t="+System.currentTimeMillis()).openConnection(); h.setConnectTimeout(15000); h.setReadTimeout(30000); try{ if(h.getResponseCode()!=200) throw new IOException(); return all(h.getInputStream()); } finally { h.disconnect(); } }

@@ -1,2 +1,2 @@
-<resources><string name="app">Repas Express</string><color name="bg">#0b0b0e</color><color name="nav">#111115</color>
+<resources><string name="app">Repas Express</string><color name="icone">#ffc83d</color><color name="bg">#0b0b0e</color><color name="nav">#111115</color>
 <style name="T" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">@color/bg</item><item name="android:statusBarColor">@color/bg</item><item name="android:navigationBarColor">@color/nav</item></style></resources>

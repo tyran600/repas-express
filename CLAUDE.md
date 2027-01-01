@@ -19,6 +19,11 @@ Appli perso en français (tutoiement). Style voulu : sombre, moderne, épuré.
 - « Pas mangé, reporter » (`X.later`) décale les repas non mangés ; `S.dn` garde les jours habituels, remis à « Semaine finie ».
 - `f.ph` : historique des prix confirmés par l'utilisateur (jamais les estimations de `DEF`), comparés par unité dans `change()`.
 
+## Visuel (version 10)
+- Chaque repas est dessiné en SVG par `art(m)` à partir de ses ingrédients ; `food(f)` dessine un aliment seul (Courses, Stock). Formes et couleurs dans `ART` : à compléter pour tout nouvel aliment de `DEF`.
+- Téléphone : repas du jour en grand (`.hero`), les autres jours en lignes, le tout sans défiler. PC : carte du jour en grand. Accents choisis : blanc et jaune.
+- `android` et `pc` de `version.json` restent sous la version de l'enveloppe tant que la nouvelle n'est pas indispensable (sinon la mise à jour de la page est bloquée).
+
 ## Fonctions qui dépendent de l'enveloppe (version 7)
 - Scan (`Scan.java`, `Code.java`, ZXing) : **uniquement pour les prix**, ne touche jamais au stock. Nom et prix suggérés par Open Food Facts / Open Prices.
 - Synchro téléphone et PC : Wi-Fi local, chiffrée, clé donnée par le QR du PC (`Sync.java` et `windows/sync.js`, même format). La fusion est dans `merge()` de `source/app.html` : tout nouveau champ de `S` doit y être ajouté.

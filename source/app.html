@@ -99,7 +99,7 @@ input[type=text],input[type=search]{width:100%;height:50px;border-radius:13px;bo
 <div id="toast" role="status" hidden></div>
 <script>
 const N = window.RepasNative || null;
-const BUILD = 3; // numéro de version : changé par publier.py
+const BUILD = 4; // numéro de version : changé par publier.py
 const U = N&&N.checkUpdate ? N : window.RepasPC || null; // mises à jour depuis GitHub
 const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const CATS = {b:['Bases','b'],p:['Protéines','p_'],t:['Touches et sauces','t_']};
@@ -360,7 +360,7 @@ function settingsSheet(){
   <div><p class="mut" style="margin-bottom:8px">Budget maximum par repas</p><div class="two" style="grid-template-columns:50px 1fr 50px;gap:8px"><button class="btn" style="padding:0" ${at('bud',{d:-.5})} aria-label="Moins">−</button><input type="text" inputmode="decimal" id="bud" aria-label="Budget maximum par repas en euros" value="${plain(S.max)}" style="text-align:center"><button class="btn" style="padding:0" ${at('bud',{d:.5})} aria-label="Plus">+</button></div></div>
   <div><p class="mut" style="margin-bottom:8px">Pour chauffer</p><div class="chips">${ch(S.equip==='all','eq',{v:'all'},'Peu importe')}${ch(S.equip==='cold','eq',{v:'cold'},'Rien')}${ch(S.equip==='hot','eq',{v:'hot'},'Eau chaude, micro-ondes')}</div></div>
   <div><p class="mut" style="margin-bottom:8px">Données, pour passer du téléphone au PC</p><div class="row"><button class="btn" ${at('export')}>Exporter</button><button class="btn" ${at('import')}>Importer</button></div></div>
-  <div><p class="mut num" style="margin-bottom:8px">Version ${BUILD}</p>${U?`<button class="btn" ${at('maj')}>Chercher une mise à jour</button>`:''}</div>`);
+  <div><p class="mut num" style="margin-bottom:8px">Mises à jour, tu as la version ${BUILD}</p>${U?`<button class="btn" ${at('maj')}>Chercher une mise à jour</button>`:''}</div>`);
 }
 function extraSheet(id){
   const x=id?S.extras.find(e=>e.id===id):{name:'',price:'',store:'Lidl'};
@@ -468,7 +468,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet)closeSheet();
 S=load();
 if(!S.plan.length&&S.days.length){shuffle();save();}
 render();
-if(U){ U.pageOk(BUILD); U.checkUpdate(BUILD); }
+if(S.seen!==BUILD){ const was=S.seen||S.hist.length||S.favs.length||Object.keys(S.stock).length||Object.keys(S.bought).length; S.seen=BUILD; save(); if(was) toast('Mise à jour faite : version '+BUILD); }
+if(U){ U.pageOk(BUILD); U.checkUpdate(BUILD); let lastCheck=Date.now();
+  // l'appli laissée ouverte en arrière-plan cherche aussi quand on y revient
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&Date.now()-lastCheck>5*60000){ lastCheck=Date.now(); U.checkUpdate(BUILD); } }); }
 </script>
 </body>
 </html>

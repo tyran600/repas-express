@@ -1,7 +1,7 @@
 Unicode true
 !include MUI2.nsh
 Name "Repas Express"
-OutFile "..\RepasExpress-Installation.exe"
+OutFile "..\RepasExpress-Windows-7.exe"
 InstallDir "$LOCALAPPDATA\Programs\Repas Express"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -28,7 +28,7 @@ CreateShortcut "$DESKTOP\Repas Express.lnk" "$INSTDIR\Repas Express.exe"
 CreateShortcut "$SMPROGRAMS\Repas Express.lnk" "$INSTDIR\Repas Express.exe"
 WriteRegStr HKCU "${K}" "DisplayName" "Repas Express"
 WriteRegStr HKCU "${K}" "DisplayIcon" "$INSTDIR\Repas Express.exe"
-WriteRegStr HKCU "${K}" "DisplayVersion" "3"
+WriteRegStr HKCU "${K}" "DisplayVersion" "7"
 WriteRegStr HKCU "${K}" "UninstallString" '"$INSTDIR\Desinstaller.exe"'
 SectionEnd
 Section Uninstall

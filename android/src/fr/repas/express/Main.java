@@ -28,6 +28,7 @@ public class Main extends Activity {
     if(q==1){ boolean ok=false;
       if(u!=null&&pending!=null) try(OutputStream o=getContentResolver().openOutputStream(u,"w")){ o.write(pending.getBytes("UTF-8")); ok=true; }catch(Exception e){}
       pending=null; js("onSaved("+ok+")"); }
+    if(q==3||q==4){ String c=r==RESULT_OK&&d!=null?d.getStringExtra("code"):null; js("onScan('"+(q==4?"pair":"price")+"',"+(c==null?"null":JSONObject.quote(c))+")"); return; }
     if(q==2&&u!=null){ String t="";
       try(InputStream i=getContentResolver().openInputStream(u)){ ByteArrayOutputStream o=new ByteArrayOutputStream(); byte[] k=new byte[8192]; int n; while((n=i.read(k))>0&&o.size()<5000000) o.write(k,0,n); t=o.toString("UTF-8"); }catch(Exception e){}
       js("onImport("+JSONObject.quote(t)+")"); }
@@ -35,7 +36,7 @@ public class Main extends Activity {
   /* Mises à jour : la page vient de GitHub, sa somme SHA-256 est vérifiée, et si une nouvelle page ne démarre pas
      l'appli revient toute seule à celle d'origine. */
   static final String BASE="https://raw.githubusercontent.com/tyran600/repas-express/main/";
-  static final int ASSET_BUILD=5;
+  static final int ASSET_BUILD=7;
   android.content.SharedPreferences up(){ return getSharedPreferences("maj",0); }
   static byte[] all(InputStream i) throws IOException { try{ ByteArrayOutputStream o=new ByteArrayOutputStream(); byte[] k=new byte[16384]; int n; while((n=i.read(k))>0){ o.write(k,0,n); if(o.size()>8000000) throw new IOException(); } return o.toByteArray(); } finally { i.close(); } }
   static byte[] get(String f) throws IOException { HttpURLConnection h=(HttpURLConnection)new URL(BASE+f+"?t="+System.currentTimeMillis()).openConnection(); h.setConnectTimeout(15000); h.setReadTimeout(30000); try{ if(h.getResponseCode()!=200) throw new IOException(); return all(h.getInputStream()); } finally { h.disconnect(); } }
@@ -61,7 +62,20 @@ public class Main extends Activity {
     }catch(Exception e){}
     js("window.onUpdate&&onUpdate('"+r+"')");
   }
+  /* Synchro et prix */
+  Sync link; final java.util.concurrent.ExecutorService net=java.util.concurrent.Executors.newSingleThreadExecutor();
+  android.content.SharedPreferences kv(){ return getSharedPreferences("kv",0); }
+  synchronized Sync link(){ if(link==null){ String t=kv().getString("link",""); if(t.length()>0) link=Sync.parse(t); } return link; }
+  static String web(String u){ HttpURLConnection h=null; try{ URL x=new URL(u); if(!x.getProtocol().equals("https")||!x.getHost().endsWith(".openfoodfacts.org")) return ""; h=(HttpURLConnection)x.openConnection(); h.setConnectTimeout(8000); h.setReadTimeout(12000); h.setRequestProperty("User-Agent","RepasExpress/7 (appli personnelle)"); return h.getResponseCode()==200?new String(all(h.getInputStream()),"UTF-8"):""; }catch(Exception e){ return ""; } finally { if(h!=null) h.disconnect(); } }
   class Api {
+    @JavascriptInterface public void scan(final String mode){ runOnUiThread(new Runnable(){ public void run(){ startActivityForResult(new Intent(Main.this,Scan.class).putExtra("mode",mode),"pair".equals(mode)?4:3); }}); }
+    @JavascriptInterface public void web(final int id,final String u){ new Thread(new Runnable(){ public void run(){ js("onWeb("+id+","+JSONObject.quote(Main.web(u))+")"); }}).start(); }
+    @JavascriptInterface public void put(String k,String v){ kv().edit().putString("v_"+k,v).apply(); }
+    @JavascriptInterface public String get(String k){ return kv().getString("v_"+k,""); }
+    @JavascriptInterface public boolean linked(){ return link()!=null; }
+    @JavascriptInterface public boolean pairWith(String t){ Sync s=Sync.parse(t); if(s==null) return false; link=s; kv().edit().putString("link",t).apply(); return true; }
+    @JavascriptInterface public void unpair(){ link=null; kv().edit().remove("link").apply(); }
+    @JavascriptInterface public void sync(final int id,final String m){ net.execute(new Runnable(){ public void run(){ Sync s=link(); String a=s==null?"":s.text(), r=s==null?null:s.call(m); if(s!=null&&s==link&&!s.text().equals(a)) kv().edit().putString("link",s.text()).apply(); js("onSync("+id+","+JSONObject.quote(r==null?"":r)+")"); }}); }
     @JavascriptInterface public void pageOk(int b){ up().edit().putInt("tries",0).apply(); }
     @JavascriptInterface public void checkUpdate(final int b){ new Thread(new Runnable(){ public void run(){ check(b); }}).start(); }
     @JavascriptInterface public void restart(){ runOnUiThread(new Runnable(){ public void run(){ recreate(); }}); }

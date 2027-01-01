@@ -57,6 +57,7 @@ h2{font-size:20px;font-weight:700}
 .wl span:first-child{font-weight:680;font-size:16px}.wl span:last-child{color:var(--mut);font-size:14px}
 .wr.ate .wl,.wr.ate .wj{opacity:.45}
 .left{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px;color:var(--mut)}.left span{flex:1}.left .btn{min-height:44px}
+.qr{background:#fff;border-radius:16px;padding:18px;width:min(300px,100%);justify-self:center}.qr svg{width:100%;height:auto}
 /* listes */
 .big{font-size:46px;line-height:1.05;font-weight:780;letter-spacing:-.03em;margin:2px 0 26px}
 .store{margin-bottom:28px}.sh{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:6px}
@@ -72,6 +73,7 @@ h2{font-size:20px;font-weight:700}
 .off .t{color:var(--mut)}
 .b{--c:var(--base)}.p_{--c:var(--prot)}.t_{--c:var(--touch)}
 .hist{border-top:1px solid var(--line);padding:14px 0}.hist li{margin:6px 0}.hist ul{padding-left:18px;color:var(--mut);font-size:15px}
+.mr{display:flex;justify-content:space-between;gap:12px}.mb{display:block;height:6px;border-radius:3px;background:var(--s2);margin:8px 0 4px}.mb i{display:block;height:100%;border-radius:3px;background:var(--base)}.hist summary:has(.mr){list-style:none}
 .hist summary,.more summary{cursor:pointer;font-weight:650;min-height:32px}
 .more>div{display:grid;gap:16px;padding-top:12px}
 .three{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:10px;align-items:end}
@@ -111,7 +113,7 @@ input[type=text],input[type=search]{width:100%;height:50px;border-radius:13px;bo
 <div id="toast" role="status" hidden></div>
 <script>
 const N = window.RepasNative || null;
-const BUILD = 6; // numéro de version : changé par publier.py
+const BUILD = 7; // numéro de version : changé par publier.py
 const U = N&&N.checkUpdate ? N : window.RepasPC || null; // mises à jour depuis GitHub
 const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const CATS = {b:['Bases','b'],p:['Protéines','p_'],t:['Touches et sauces','t_']};
@@ -158,7 +160,7 @@ const DEF = [
 ['t','Sauce barbecue',2.50,150,15,'g',L,1]];
 const OLDPOR=[1,1,1,2,1,3,4,4,3,2,2,2,2,2,2,2,2,2,2,1,2,10,10,5,3,3,4,3,4,5,5,10,25,5,6,3,6,10];
 const fresh = () => ({v:2,foods:DEF.map((d,i)=>({id:'d'+i,cat:d[0],name:d[1],pack:d[2],cnt:d[3],use:d[4],unit:d[5],store:d[6],keep:!!d[7],cold:d[0]!=='b'||!!d[8],hot:d[0]!=='b'||!!d[9],tag:d[10]||'',off:false,del:false})),
- days:[0,1,2,3,4],max:4,equip:'all',plan:[],stock:{},bought:{},done:[],extras:[],favs:[],hist:[]});
+ days:[0,1,2,3,4],max:4,equip:'all',plan:[],stock:{},bought:{},done:[],extras:[],favs:[],hist:[],spend:[],wk:0});
 
 /* ---------- sauvegarde ---------- */
 const KEY='repas-express';
@@ -171,6 +173,7 @@ function valid(o){
   return o.v===1||(o.v===2&&isO(o.stock)&&isO(o.bought));
 }
 function upgrade(o){ // données de la version 1 : prix, favoris et semaines gardés
+  if(!Array.isArray(o.spend)) o.spend=[]; if(typeof o.wk!=='number') o.wk=0;
   if(o.v!==1) return o;
   o.foods.forEach(f=>{ const i=/^d\d+$/.test(f.id)?+f.id.slice(1):-1, d=DEF[i];
     if(d&&f.por===OLDPOR[i]){ f.cnt=d[3];f.use=d[4];f.unit=d[5]; } else { f.cnt=f.por;f.use=1;f.unit='portions'; }
@@ -181,7 +184,7 @@ function upgrade(o){ // données de la version 1 : prix, favoris et semaines gar
 }
 let S;
 function load(){ try{ const o=JSON.parse(N?N.load():localStorage.getItem(KEY)); if(valid(o)) return upgrade(o); }catch(e){} return fresh(); }
-function save(){ const j=JSON.stringify(S); try{ N?N.save(j):localStorage.setItem(KEY,j); }catch(e){ toast('Sauvegarde impossible'); } }
+function save(sync){ if(!sync) S.mt=Date.now(); const j=JSON.stringify(S); try{ N?N.save(j):localStorage.setItem(KEY,j); }catch(e){ toast('Sauvegarde impossible'); } if(!sync) syncSoon(); }
 
 /* ---------- calculs ---------- */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -221,15 +224,22 @@ function leftovers(plan,r){ // produits frais qui restent en fin de semaine
   ids.forEach(id=>{const f=F(id),v=id in r.left?r.left[id]:start(id); if(!f.keep&&v>E) out.push({f,v});}); return out;
 }
 /* Note d'une semaine : plus c'est bas, mieux c'est. Le frais non fini compte le plus. */
-function score(plan,taste,avoid){
+let prevPairs=new Set(); // couples de la semaine affichée, à éviter quand on mélange
+function recent(){ // aliments et couples des trois dernières semaines : plus c'est récent, plus on évite
+  const w={},pairs={}; S.hist.slice(0,3).forEach((h,k)=>h.meals.forEach(m=>{ const c=[2.4,1.2,.5][k];
+    [m.b,m.p,...m.t].forEach(id=>w[id]=Math.max(w[id]||0,F(id)&&F(id).cat==='p'?c*3:c)); pairs[m.b+m.p]=Math.max(pairs[m.b+m.p]||0,c*3); })); return {w,pairs}; }
+function score(plan,taste,avoid,rec){
   const r=sim(plan); let s=0;
-  for(const {f,v} of leftovers(plan,r)) if(!f.off) s+=8+15*v/f.cnt*f.pack;
-  for(const id in r.buy){ const f=F(id); s+=.25*r.buy[id]*f.pack; if(f.keep&&r.left[id]>E) s+=1.2; }
+  for(const {f,v} of leftovers(plan,r)) if(!f.off) s+=14+15*v/f.cnt*f.pack;
+  for(const id in r.buy){ const f=F(id); s+=.12*r.buy[id]*f.pack; if(f.keep&&f.cat==='t'&&r.left[id]>E) s+=1; }
   s+=.5*r.extra;
   for(const id in r.left) s+=taste[id]||0;
-  const o=plan.slice().sort((a,b)=>a.day-b.day), n={};
-  o.forEach((m,i)=>{ if(!fits(priceOf(r.q.get(m)))) s+=m.lock||m.ate?0:60; if(avoid&&(avoid.has(m.b)||avoid.has(m.p))&&!m.lock&&!m.ate)s+=8;
-    n[m.p]=(n[m.p]||0)+1; if(n[m.p]>3)s+=6; if(i){ if(o[i-1].b===m.b)s+=1.5; if(o[i-1].p===m.p)s+=1; } });
+  const o=plan.slice().sort((a,b)=>a.day-b.day), n={}, pr={};
+  o.forEach((m,i)=>{ const k=m.b+m.p, fix=m.lock||m.ate; if(!fits(priceOf(r.q.get(m)))) s+=fix?0:60; if(avoid&&(avoid.has(m.b)||avoid.has(m.p))&&!fix)s+=8;
+    if(pr[k])s+=6; pr[k]=1; if(!fix){ if(rec&&rec.pairs[k])s+=rec.pairs[k]; if(prevPairs.has(k))s+=2.5; }
+    n[m.b]=(n[m.b]||0)+1; n[m.p]=(n[m.p]||0)+1; if(n[m.b]>1)s+=2.2*(n[m.b]-1); if(n[m.p]>1)s+=1.2; if(n[m.p]>2)s+=5;
+    m.t.forEach(t=>{n[t]=(n[t]||0)+1; if(n[t]>2)s+=1.2*(n[t]-2);});
+    if(i){ if(o[i-1].b===m.b)s+=3; if(o[i-1].p===m.p)s+=2.5; if(o[i-1].t.join()===m.t.join())s+=1.5; } });
   return s;
 }
 function build(fixed,days,avoid){ // remplit les jours libres et cherche la semaine qui finit les paquets
@@ -238,12 +248,12 @@ function build(fixed,days,avoid){ // remplit les jours libres et cherche la sema
   // produits frais déjà chez toi : on peut en ajouter un de plus dans un repas pour les finir
   const X2=S.foods.filter(f=>!f.keep&&!f.off&&!f.del&&f.cat!=='b'&&start(f.id)>E).map(f=>f.id);
   const ok=m=>{const a=mealIds(m);return new Set(a).size===a.length&&m.t.filter(x=>F(x).cat==='p').length<=1&&m.t.some(x=>F(x).cat==='t');};
-  const taste={}; S.foods.forEach(f=>taste[f.id]=start(f.id)>0?0:Math.random()*2.5);
+  const rec=recent(), taste={}; S.foods.forEach(f=>taste[f.id]=start(f.id)>0?0:Math.random()*2.5+(rec.w[f.id]||0));
   const rnd=d=>{const t=[pick(T)];if(T.length>1&&Math.random()<.7){let x;do{x=pick(T);}while(x===t[0]);t.push(x);}return {day:d,b:pick(B),p:pick(Pr),t,lock:false};};
   let best=null,bs=Infinity;
   const clean=()=>{const pl=[...fixed,...best];return !leftovers(pl,sim(pl)).some(x=>!x.f.off);};
   for(let k=0;k<16&&(k<4||!clean());k++){ // insiste tant qu'il reste du frais
-    let cur=days.map(rnd),cs=score([...fixed,...cur],taste,avoid);
+    let cur=days.map(rnd),cs=score([...fixed,...cur],taste,avoid,rec);
     for(let i=0;i<600;i++){
       const nx=cur.map(m=>({...m,t:m.t.slice()})),m=pick(nx),z=Math.random(),T0=2*(1-i/600);
       if(X2.length&&Math.random()<.2){ if(m.t.length<3)m.t.push(pick(X2)); else m.t.splice(Math.floor(Math.random()*3),1); }
@@ -253,7 +263,7 @@ function build(fixed,days,avoid){ // remplit les jours libres et cherche la sema
       else if(z<.9){const c=Math.random()<.5?'p':'b',a=m[c],x=pick(c==='p'?Pr:B);nx.forEach(y=>{if(y[c]===a)y[c]=x;});}
       else {const c=Math.random()<.5?'p':'b',y=pick(nx),a=m[c];m[c]=y[c];y[c]=a;}
       if(!nx.every(ok)) continue;
-      const ns=score([...fixed,...nx],taste,avoid)+nx.reduce((a,x)=>a+Math.max(0,x.t.length-2)*.8+x.t.filter(y=>F(y).cat==='p').length*1.5,0);
+      const ns=score([...fixed,...nx],taste,avoid,rec)+nx.reduce((a,x)=>a+Math.max(0,x.t.length-2)*.8+x.t.filter(y=>F(y).cat==='p').length*1.5,0);
       if(ns<=cs||Math.random()<Math.exp((cs-ns)/(T0+.01))){cur=nx;cs=ns;}
       if(cs<bs){bs=cs;best=cur;}
     }
@@ -263,7 +273,7 @@ function build(fixed,days,avoid){ // remplit les jours libres et cherche la sema
   return all;
 }
 const free=(keep)=>S.days.filter(d=>!keep.some(m=>m.day===d));
-function shuffle(){ const keep=S.plan.filter(m=>m.ate||(m.lock&&S.days.includes(m.day))); S.plan=build(keep,free(keep)); }
+function shuffle(){ const keep=S.plan.filter(m=>m.ate||(m.lock&&S.days.includes(m.day))); prevPairs=new Set(S.plan.filter(m=>!keep.includes(m)).map(m=>m.b+m.p)); S.plan=build(keep,free(keep)); prevPairs=new Set(); }
 function syncDays(){ S.plan=S.plan.filter(m=>m.ate||S.days.includes(m.day)); S.plan=build(S.plan,free(S.plan)); }
 function swapFood(m,id){ // remplace un seul aliment, de préférence par quelque chose à finir
   const f=F(id), c=pool(f.cat).filter(x=>!mealIds(m).includes(x.id)).map(x=>{
@@ -295,8 +305,18 @@ const stores=()=>[...new Set(['Lidl',...S.foods.filter(f=>!f.del).map(f=>f.store
 const favKey=m=>[m.b,m.p,...m.t.slice().sort()].join('|');
 const isFav=m=>S.favs.some(f=>favKey(f)===favKey(m));
 
+/* ---------- dépenses : notées quand on coche dans Courses, rangées par mois ---------- */
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const weekSpent=()=>r2(Object.entries(S.bought).reduce((a,[id,k])=>a+(F(id)?k*F(id).pack:0),0)+S.extras.filter(x=>S.done.includes(x.id)).reduce((a,x)=>a+x.price,0));
+const noteBuy=()=>{ if(weekSpent()>0){ if(!S.bd) S.bd=iso(new Date()); } else delete S.bd; };
+function months(){ const l=S.spend.map(x=>({...x})), w=weekSpent(); if(w>0) l.push({id:'now',d:S.bd||iso(new Date()),v:w,now:true});
+  const by={}; l.forEach(x=>(by[x.d.slice(0,7)]=by[x.d.slice(0,7)]||[]).push(x)); const cur=iso(new Date()).slice(0,7); by[cur]=by[cur]||[];
+  return Object.keys(by).sort().reverse().map(k=>({k,l:by[k].sort((a,b)=>b.d.localeCompare(a.d)),v:by[k].reduce((a,x)=>a+x.v,0)})); }
+const mName=k=>{const t=new Date(+k.slice(0,4),+k.slice(5)-1,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});return t[0].toUpperCase()+t.slice(1);};
+const dName=d=>new Date(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8)).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+
 /* ---------- affichage ---------- */
-const P={repas:'M3 7h18v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM12 7v13M12 13h9M7 3.5h10',cart:'M3 4h2.5l2.2 11h10.6L21 7.5H6.2M9 20h.01M17 20h.01',box:'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',re:'M20 11A8 8 0 0 0 6 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14 4.7l2-2.2M20 20v-4.500h-4.500',lock:'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11',set:'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500v5M8 14.500v5',x:'M6 6l12 12M18 6L6 18',ok:'M5 12.500l4.500 4.500L19 7.500',plus:'M12 5v14M5 12h14',share:'M12 15V4M8 7.500L12 3.500l4 4M5 13v7h14v-7',copy:'M9 9h11v11H9zM5 15H4V4h11v1',dots:'M5 12h.01M12 12h.01M19 12h.01'};
+const P={scan:'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8v8M12 8v8M16 8v8',euro:'M17.5 7A7 7 0 1 0 17.5 17M4 10.500h9M4 13.500h9',repas:'M3 7h18v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM12 7v13M12 13h9M7 3.5h10',cart:'M3 4h2.5l2.2 11h10.6L21 7.5H6.2M9 20h.01M17 20h.01',box:'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',re:'M20 11A8 8 0 0 0 6 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14 4.7l2-2.2M20 20v-4.500h-4.500',lock:'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11',set:'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500v5M8 14.500v5',x:'M6 6l12 12M18 6L6 18',ok:'M5 12.500l4.500 4.500L19 7.500',plus:'M12 5v14M5 12h14',share:'M12 15V4M8 7.500L12 3.500l4 4M5 13v7h14v-7',copy:'M9 9h11v11H9zM5 15H4V4h11v1',dots:'M5 12h.01M12 12h.01M19 12h.01'};
 const ic=(k,fill)=>`<svg viewBox="0 0 24 24" aria-hidden="true"${fill?' style="fill:currentColor"':k==='dots'?' style="stroke-width:3"':''}><path d="${P[k]}"/></svg>`;
 const at=(a,o={})=>`data-a="${a}"`+Object.entries(o).map(([k,v])=>` data-${k}="${esc(v)}"`).join('');
 const ib=(a,i,l,o)=>`<button class="ib" ${at(a,o)} aria-label="${l}" title="${l}">${ic(i)}</button>`;
@@ -330,10 +350,17 @@ repas(){
 },
 courses(){
   const s=shopping();
-  return `<div class="list"><div class="top"><h1>Courses</h1><div class="acts">${ib('share',N?'share':'copy',N?'Envoyer la liste':'Copier la liste')}${ib('extra','plus','Ajouter un article')}</div></div>
+  return `<div class="list"><div class="top"><h1>Courses</h1><div class="acts">${N&&N.scan?ib('scan','scan','Scanner un prix'):''}${ib('tab','euro','Dépenses',{t:'depenses'})}${ib('share',N?'share':'copy',N?'Envoyer la liste':'Copier la liste')}${ib('extra','plus','Ajouter un article')}</div></div>
   <p class="mut">Reste à payer</p><p class="big num">${eur(s.todo)}</p>
   ${s.names.length?s.names.map(n=>`<section class="store"><div class="sh"><h2>${esc(n)}</h2><span class="mut num">${eur(s.sum(s.by[n]))}</span></div>
    ${s.by[n].map(i=>`<div class="li ${i.done?'done':''}"><button class="ck" role="checkbox" aria-checked="${i.done}" ${at('check',{id:i.id})}><span class="tick">${ic('ok')}</span><span><span class="t">${i.f&&i.k>1?i.k+' × ':''}${esc(i.name)}</span>${i.f?`<small>${esc(qt(i.f.cnt,i.f))}</small>`:''}</span></button><button class="pr num" ${at(i.f?'edit':'extra',{id:i.id})} aria-label="Modifier le prix de ${esc(i.name)}">${eur(i.cost)}</button></div>`).join('')}</section>`).join(''):`<p class="mut">${S.plan.length?'Rien à acheter, ton stock suffit.':'Prépare d’abord tes repas.'}</p>`}</div>`;
+},
+depenses(){
+  const ms=months(), top=Math.max(1,...ms.map(m=>m.v)), c=ms[0];
+  const line=x=>`<div class="li"><button class="ck" ${at(x.now?'tab':'spend',x.now?{t:'courses'}:{id:x.id})}><span><span class="t">${x.now?'Courses en cours':esc(x.n||'Courses')}</span><small>${dName(x.d)}</small></span></button><button class="pr num" ${at(x.now?'tab':'spend',x.now?{t:'courses'}:{id:x.id})}>${eur(x.v)}</button></div>`;
+  return `<div class="list"><div class="top"><h1>Dépenses</h1><div class="acts">${ib('spend','plus','Ajouter une dépense')}${ib('tab','x','Fermer',{t:'courses'})}</div></div>
+  <p class="mut">${mName(c.k)}</p><p class="big num">${eur(c.v)}</p>${c.l.length?c.l.map(line).join(''):'<p class="mut">Rien ce mois-ci. Ce que tu coches dans Courses est compté ici.</p>'}
+  ${ms.length>1?`<h2 style="margin:34px 0 10px">Mois passés</h2>${ms.slice(1).map(m=>`<details class="hist"><summary><span class="mr num"><span>${mName(m.k)}</span><b>${eur(m.v)}</b></span><span class="mb"><i style="width:${Math.round(m.v/top*100)}%"></i></span></summary>${m.l.map(line).join('')}</details>`).join('')}`:''}</div>`;
 },
 stock(){
   return `<div class="list"><div class="top"><h1>Stock</h1><div class="acts">${ib('edit','plus','Nouvel aliment')}</div></div>
@@ -355,7 +382,7 @@ function foodList(){
 }
 function render(){
   $('app').innerHTML=V[tab]();
-  $('nav').innerHTML='<i>Repas Express</i>'+[['repas','repas','Repas'],['courses','cart','Courses'],['stock','box','Stock']].map(([k,i,t])=>{const on=tab===k||(k==='repas'&&tab==='carnet');return `<button class="${on?'on':''}" ${on?'aria-current="page"':''} ${at('tab',{t:k})}>${ic(i)}${t}</button>`;}).join('');
+  $('nav').innerHTML='<i>Repas Express</i>'+[['repas','repas','Repas'],['courses','cart','Courses'],['stock','box','Stock']].map(([k,i,t])=>{const on=tab===k||(k==='repas'&&tab==='carnet')||(k==='courses'&&tab==='depenses');return `<button class="${on?'on':''}" ${on?'aria-current="page"':''} ${at('tab',{t:k})}>${ic(i)}${t}</button>`;}).join('');
 }
 const commit=()=>{save();render();};
 
@@ -367,7 +394,7 @@ function openSheet(title,body,d={}){
   document.body.style.overflow='hidden'; document.querySelector('.sheet').scrollTop=y;
 }
 function closeSheet(){ sheet=null; $('sheet').innerHTML=''; document.body.style.overflow=''; }
-window.onBack=()=>{ if(sheet){closeSheet();return true;} if(tab!=='repas'){tab='repas';render();return true;} return false; };
+window.onBack=()=>{ if(sheet){closeSheet();return true;} if(tab!=='repas'){tab=tab==='depenses'?'courses':'repas';render();return true;} return false; };
 const fld=(id,l,v,dec)=>`<label class="f">${l}<input type="text" id="${id}" value="${esc(v)}" ${dec?'inputmode="decimal"':''} autocomplete="off"></label>`;
 const storeField=v=>`<div>${fld('f-store','Magasin',v)}<div class="chips" style="margin-top:8px">${stores().map(s=>`<button class="chip" ${at('setstore',{s})}>${esc(s)}</button>`).join('')}</div></div>`;
 const plain=v=>v===''?'':v.toFixed(2).replace('.',',');
@@ -396,6 +423,7 @@ function settingsSheet(){
   <div><p class="mut" style="margin-bottom:8px">Budget maximum par repas</p><div class="two" style="grid-template-columns:50px 1fr 50px;gap:8px"><button class="btn" style="padding:0" ${at('bud',{d:-.5})} aria-label="Moins">−</button><input type="text" inputmode="decimal" id="bud" aria-label="Budget maximum par repas en euros" value="${plain(S.max)}" style="text-align:center"><button class="btn" style="padding:0" ${at('bud',{d:.5})} aria-label="Plus">+</button></div></div>
   <div><p class="mut" style="margin-bottom:8px">Pour chauffer</p><div class="chips">${ch(S.equip==='all','eq',{v:'all'},'Peu importe')}${ch(S.equip==='cold','eq',{v:'cold'},'Rien')}${ch(S.equip==='hot','eq',{v:'hot'},'Eau chaude, micro-ondes')}</div></div>
   <div><p class="mut" style="margin-bottom:8px">Données, pour passer du téléphone au PC</p><div class="row"><button class="btn" ${at('export')}>Exporter</button><button class="btn" ${at('import')}>Importer</button></div></div>
+  ${canSync()?`<div><p class="mut" style="margin-bottom:8px">Synchro téléphone et PC${syncMsg?' : '+esc(syncMsg):''}</p><div class="row">${linked()?`${N?`<button class="btn" ${at('syncgo')}>Synchroniser</button>`:`<button class="btn" ${at('pair')}>Revoir le code</button>`}<button class="btn red" ${at('unpair')}>Délier</button>`:`<button class="btn" ${at('pair')}>${N?'Relier au PC':'Relier le téléphone'}</button>`}</div></div>`:''}
   <div><p class="mut num" style="margin-bottom:8px">Mises à jour, tu as la version ${BUILD}</p>${U?`<button class="btn" ${at('maj')}>Chercher une mise à jour</button>`:''}</div>`);
 }
 function extraSheet(id){
@@ -415,6 +443,85 @@ function copy(t){ const a=document.createElement('textarea'); a.value=t; a.style
 window.onImport=txt=>{ let o; try{o=JSON.parse(txt);}catch(e){} if(!valid(o)) return toast('Ce fichier n’est pas une sauvegarde Repas Express'); const b=JSON.stringify(S); S=upgrade(o); closeSheet(); commit(); toast('Données importées',b); };
 window.onSaved=ok=>toast(ok?'Sauvegarde enregistrée':'Sauvegarde annulée');
 
+/* ---------- scan : sert seulement aux prix, ne touche jamais au stock ---------- */
+let scanInfo=null, webId=0; const webCb={};
+const web=u=>new Promise(k=>{const i=++webId; webCb[i]=k; N.web(i,u);});
+window.onWeb=(i,t)=>{ const k=webCb[i]; delete webCb[i]; let o=null; try{o=JSON.parse(t);}catch(e){} k&&k(o); };
+window.onScan=(mode,code)=>{ if(!code) return; if(mode==='pair') return pairWith(code); if(!/^\d{6,14}$/.test(code)) return toast('Ce n’est pas un code-barres de produit');
+  scanInfo={code}; const f=S.foods.find(x=>!x.del&&(x.codes||[]).includes(code)); f?scanPrice(code,f.id):scanPick(code); lookup(code); };
+const words=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/œ/g,'oe').split(/[^a-z]+/).filter(x=>x.length>3).map(x=>x.replace(/s$/,''));
+function scanPick(code){ const n=scanInfo.name, w=n?words(n):[], l=S.foods.filter(f=>!f.del).map(f=>({f,k:words(f.name).filter(x=>w.includes(x)).length})).sort((a,b)=>b.k-a.k||a.f.name.localeCompare(b.f.name,'fr'));
+  openSheet('Quel aliment ?',`<p class="mut">${n?esc(n):'Nouveau produit'}. Choisis l’aliment une seule fois, il sera reconnu ensuite.</p><button class="btn" ${at('scannew',{code})}>Créer un nouvel aliment</button><div>${l.map(({f})=>`<button class="fr ${CATS[f.cat][1]}" style="min-height:46px" ${at('scanas',{code,id:f.id})}><span>${esc(f.name)}</span><small class="num">${eur(f.pack)}</small></button>`).join('')}</div>`,{scan:code}); }
+function scanPrice(code,id){ const f=F(id), i=scanInfo&&scanInfo.code===code?scanInfo:{}, sz=i.qty&&i.qty.u===f.unit?i.qty.v:f.cnt;
+  openSheet(f.name,`${i.name?`<p class="mut">${esc(i.name)}</p>`:''}${fld('f-pack','Prix du paquet (€)',plain(f.pack),1)}
+  ${i.price?`<button class="btn" ${at('usep',{v:i.price.v})}>Vu à ${eur(i.price.v)}${i.price.s?' chez '+esc(i.price.s):''}, ${esc(i.price.d)}</button>`:''}${fld('f-cnt','Par paquet ('+esc(f.unit||'quantité')+')',nb(sz),1)}<input type="hidden" id="f-use" value="${f.use}"><p class="mut num" id="f-calc"></p><p class="err" id="f-err" role="alert"></p><button class="btn pri" ${at('savescan',{code,id})}>Enregistrer le prix</button>`,{scan:code,food:id}); calc(); }
+async function lookup(code){ // nom et dernier prix connu, bases libres Open Food Facts et Open Prices
+  const [a,b]=await Promise.all([web('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=product_name,product_name_fr,brands,quantity'),web('https://prices.openfoodfacts.org/api/v1/prices?currency=EUR&order_by=-date&size=20&product_code='+code)]);
+  if(!scanInfo||scanInfo.code!==code) return; const p=a&&a.product;
+  if(p){ scanInfo.name=[p.product_name_fr||p.product_name,String(p.brands||'').split(',')[0]].filter(Boolean).join(', ').slice(0,90); const q=/([\d.,]+)\s*(kg|g|cl|ml|l)\b/i.exec(p.quantity||''); if(q){const v=num(q[1]),u=q[2].toLowerCase(),k={kg:['g',1000],g:['g',1],l:['ml',1000],cl:['ml',10],ml:['ml',1]}[u]; if(v>0)scanInfo.qty={v:v*k[1],u:k[0]};} }
+  const it=(b&&b.items||[]).filter(x=>+x.price>0&&x.currency==='EUR'&&(!x.location||!x.location.osm_address_country||x.location.osm_address_country==='France')); const lid=it.find(x=>x.location&&/lidl/i.test(x.location.osm_name||''))||it[0];
+  if(lid) scanInfo.price={v:+lid.price,s:lid.location&&lid.location.osm_name||'',d:lid.date?'le '+new Date(lid.date).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}):'date inconnue'};
+  if(!sheet||sheet.scan!==code||!(scanInfo.name||scanInfo.price)) return;
+  if(sheet.food){ const typed=$('f-pack').value, c=$('f-cnt').value, f=F(sheet.food); const foc=document.activeElement&&document.activeElement.id; scanPrice(code,sheet.food); $('f-pack').value=typed; if(c!==nb(f.cnt))$('f-cnt').value=c; calc(); if(foc&&$(foc))$(foc).focus(); } else scanPick(code);
+}
+
+/* ---------- synchro : le téléphone parle au PC sur le Wi-Fi, chiffré avec la clé du code QR ---------- */
+const canSync=()=>!!(N&&N.sync)||!!(window.RepasPC&&window.RepasPC.pair);
+const linked=()=>N&&N.sync?N.linked():!!(window.RepasPC&&window.RepasPC.linked&&window.RepasPC.linked());
+let syncMsg='',busy=false,asked2=false,firstPick='',syncT=null,sid=0; const sCb={};
+const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const rev=t=>{let h=5381,g=52711;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);h=(h*33^c)|0;g=(g*31+c)|0;}return t.length+'.'+(h>>>0)+'.'+(g>>>0);};
+/* Fusion à trois : b = dernier état commun, l = téléphone, r = PC. Seul ce qui a changé d'un côté est repris ; si les deux ont changé la même chose, le plus récent gagne. */
+function merge(b,l,r){
+  const L=(l.mt||0)>=(r.mt||0), one=(x,y,z)=>eq(y,x)?z:eq(z,x)?y:L?y:z;
+  const obj=(x,y,z)=>{const o={};new Set([...Object.keys(z||{}),...Object.keys(y||{})]).forEach(k=>{const v=one((x||{})[k],(y||{})[k],(z||{})[k]);if(v!==undefined)o[k]=v;});return o;};
+  const byId=(x,y,z)=>{const m=a=>Object.fromEntries((a||[]).map(e=>[e.id,e])),X=m(x),Y=m(y),Z=m(z);return [...new Set([...z,...y].map(e=>e.id))].map(k=>X[k]&&Y[k]&&Z[k]?obj(X[k],Y[k],Z[k]):one(X[k],Y[k],Z[k])).filter(Boolean);};
+  const set=(x,y,z,key)=>{const X=new Set(x.map(key)),Y=new Set(y.map(key)),Z=new Set(z.map(key)),seen=new Set();return [...(L?[...y,...z]:[...z,...y])].filter(e=>{const k=key(e);if(seen.has(k))return false;seen.add(k);return X.has(k)?Y.has(k)&&Z.has(k):true;});};
+  const o={...r,...l,foods:byId(b.foods,l.foods,r.foods),max:one(b.max,l.max,r.max),equip:one(b.equip,l.equip,r.equip),
+    hist:set(b.hist,l.hist,r.hist,JSON.stringify).slice(0,52),favs:set(b.favs,l.favs,r.favs,favKey),spend:byId(b.spend||[],l.spend||[],r.spend||[])};
+  const G=['wk','days','plan','stock','bought','done','extras','bd'], take=s=>G.forEach(k=>{if(s[k]===undefined)delete o[k];else o[k]=s[k];});
+  if(l.wk!==r.wk) take(l.wk===b.wk?r:r.wk===b.wk?l:l.wk>r.wk?l:r); // une semaine terminée se reprend en bloc
+  else {
+    const comp=p=>JSON.stringify(p.map(m=>[m.day,m.b,m.p,m.t])), B=Object.fromEntries(b.plan.map(m=>[m.day,m]));
+    if(comp(l.plan)===comp(r.plan)) o.plan=l.plan.map((m,i)=>{const n=obj(B[m.day]||{},m,r.plan[i]);if(!n.ate){delete n.ate;delete n.q;}else if(!n.q)n.q=m.q||r.plan[i].q;return n;});
+    else o.plan=one(b.plan,l.plan,r.plan);
+    o.days=eq(o.plan,l.plan)&&!eq(o.plan,r.plan)?l.days:eq(o.plan,r.plan)&&!eq(o.plan,l.plan)?r.days:one(b.days,l.days,r.days);
+    o.stock=obj(b.stock,l.stock,r.stock); o.bought=obj(b.bought,l.bought,r.bought); o.done=set(b.done,l.done,r.done,x=>x); o.extras=byId(b.extras,l.extras,r.extras);
+    const d=one(b.bd,l.bd,r.bd); if(d)o.bd=d;else delete o.bd;
+  }
+  o.mt=Math.max(l.mt||0,r.mt||0); return o;
+}
+function adopt(o){ // remplace les données sans déranger ce que l'utilisateur est en train de faire
+  o.seen=S.seen; S=o; save(true); undo=null;
+  if(tab==='stock'&&document.activeElement&&document.activeElement.id==='q') $('fl').innerHTML=foodList(); else { const y=scrollY; render(); scrollTo(0,y); }
+}
+const call=o=>new Promise(k=>{const i=++sid;sCb[i]=k;N.sync(i,JSON.stringify(o));});
+window.onSync=(i,t)=>{const k=sCb[i];delete sCb[i];let o=null;try{o=JSON.parse(t);}catch(e){}k&&k(o);};
+function syncSoon(){ if(N&&N.sync&&N.linked()){ clearTimeout(syncT); syncT=setTimeout(syncNow,1500); } }
+async function syncNow(){
+  if(busy||!N||!N.sync||!N.linked()) return; busy=true; let st='';
+  try{ for(let n=0;n<3;n++){
+    const g=await call({op:'get'}); if(!g||!g.state){ st='PC introuvable'; break; }
+    let R=JSON.parse(g.state); if(!valid(R)){ st='données du PC illisibles'; break; } R=upgrade(R);
+    let base=null; try{ base=JSON.parse(N.get('base')); }catch(e){}
+    if(!base&&!firstPick){ busy=false; return openSheet('Quelles données garder ?',`<p class="mut">C’est la première synchro. Tes favoris, semaines passées et dépenses des deux appareils seront réunis.</p><button class="btn pri" ${at('first',{v:'l'})}>Celles du téléphone</button><button class="btn" ${at('first',{v:'r'})}>Celles du PC</button>`); }
+    const l0=JSON.stringify(S), L=JSON.parse(l0); let m;
+    if(base) m=merge(base,L,R);
+    else { const k=firstPick==='l'?L:R, e={...k,hist:[],favs:[],spend:[]}; const u=merge(e,{...k,hist:L.hist,favs:L.favs,spend:L.spend},{...k,hist:R.hist,favs:R.favs,spend:R.spend}); m=u;
+      const ids=new Set(m.foods.map(f=>f.id)); [...L.foods,...R.foods].forEach(f=>{if(!ids.has(f.id)){ids.add(f.id);m.foods.push(f);}}); }
+    if(!valid(m)){ st='fusion impossible'; break; }
+    const mj=JSON.stringify(m); if(!eq({...m,seen:0},{...R,seen:0})){ const p=await call({op:'put',rev:g.rev,state:mj}); if(!p||!p.ok) continue; }
+    N.put('base',mj); firstPick='';
+    const now=JSON.stringify(S); if(now===l0){ if(!eq({...m,seen:0},{...S,seen:0})) adopt(m); } else { adopt(merge(L,S,m)); syncSoon(); }
+    st='ok'; break; } }catch(e){ st='erreur'; }
+  busy=false; const h=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  if(st==='ok') syncMsg='à jour à '+h; else if(st) syncMsg=st; if(asked2) toast(st==='ok'?'Téléphone et PC à jour':st==='PC introuvable'?'PC introuvable : ouvre Repas Express dessus, même Wi-Fi':'Synchro impossible, réessaie'); asked2=false;
+}
+function pairWith(t){ if(!/^REPAS1\|/.test(t)||!N.pairWith(t)) return toast('Ce n’est pas le code de Repas Express sur le PC'); N.put('base',''); closeSheet(); asked2=true; toast('PC relié, synchro en cours'); syncNow(); }
+// côté PC : la fenêtre répond aux demandes du téléphone
+window.syncGet=()=>{const t=JSON.stringify(S);return {rev:rev(t),state:t};};
+window.syncPut=(r,t)=>{ if(rev(JSON.stringify(S))!==r) return false; let o; try{o=JSON.parse(t);}catch(e){return false;} if(!valid(o)) return false; adopt(upgrade(o)); syncMsg='à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); return true; };
+
 /* ---------- mises à jour ---------- */
 let asked=false;
 window.onUpdate=(st)=>{ // ready : nouvelle page prête, app : nouvelle appli à installer, none : à jour, error : pas de réseau
@@ -431,6 +538,8 @@ function endWeek(all){
   const b=snap(), eaten=S.plan.filter(m=>all||m.ate), r=sim(eaten), rr=sim(S.plan), ns={};
   new Set([...Object.keys(r.left),...held()]).forEach(id=>{const v=id in r.left?r.left[id]:start(id);if(v>E)ns[id]=r2(v);});
   if(eaten.length){ S.hist.unshift({date:new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}),total:eaten.reduce((s,m)=>s+priceOf((all?rr:r).q.get(m)),0),meals:eaten.map(m=>({day:m.day,b:m.b,p:m.p,t:m.t.slice(),names:mealIds(m).map(i=>F(i).name)}))}); S.hist.length=Math.min(S.hist.length,52); }
+  let v=weekSpent(); for(const id in r.buy) v+=r.buy[id]*F(id).pack; v=r2(v); // ce qui a été mangé a forcément été acheté
+  if(v>0) S.spend.push({id:'s'+Date.now(),d:S.bd||iso(new Date()),v}); delete S.bd; S.wk++;
   S.stock=ns;S.bought={};S.done=[];S.extras=[];S.plan=[];shuffle();closeSheet();commit();scrollTo(0,0);toast('Nouvelle semaine, stock à jour',b);
 }
 const X={
@@ -445,7 +554,7 @@ const X={
  moreday(d){ closeSheet(); S.days=[...S.days,+d.i].sort((a,b)=>a-b); X.clean(); },
  ate(d){closeSheet();const m=M(d.day); if(m.ate){delete m.ate;delete m.q;return commit();}
   const b=snap(); m.q=sim(S.plan).q.get(m); m.ate=true;
-  const r=sim(S.plan.filter(x=>x.ate)); for(const id in r.buy)S.bought[id]=(S.bought[id]||0)+r.buy[id];
+  const r=sim(S.plan.filter(x=>x.ate)); for(const id in r.buy)S.bought[id]=(S.bought[id]||0)+r.buy[id]; noteBuy();
   commit();toast('Retiré du stock',b);},
  dayview(d){const m=M(d.day),r=sim(S.plan),Q=r.q.get(m);openSheet(DAYS[m.day],`<div><p class="mut num" style="margin:-12px 0 8px">${eur(priceOf(Q))}</p>${rows(m,Q,r.end.get(m),m.day)}</div><button class="btn pri" ${at('ate',d)}>${m.ate?'Pas encore mangé':'Mangé'}</button><div class="two">${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}</div><button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
  menu(d){const m=M(d.day);openSheet(DAYS[m.day],`${m.ate?'':`<button class="btn" ${at('reroll',d)}>Changer ce repas</button><button class="btn" ${at('lock',d)}>${m.lock?'Déverrouiller':'Verrouiller'}</button>`}<button class="btn" ${at('fav',d)}>${isFav(m)?'Retirer des favoris':'Ajouter aux favoris'}</button>`);},
@@ -467,6 +576,20 @@ const X={
  ban(d){const b=snap();F(d.id).off=true;removeFromPlan(d.id);closeSheet();commit();toast('Exclu des repas',b);},
  addpack(d){const b=snap(),f=F(d.id);setLive(d.id,live(d.id)+f.cnt);save();$('fl').innerHTML=foodList();toast('Paquet ajouté, mélange pour le finir',b);},
  edit(d){editSheet(d.id);},
+ spend(d){const x=S.spend.find(y=>y.id===d.id);openSheet(x?'Modifier la dépense':'Ajouter une dépense',`${fld('f-pack','Montant (€)',x?plain(x.v):'',1)}${fld('f-name','Nom (facultatif)',x&&x.n||'')}<label class="f">Date<input type="date" id="f-date" value="${x?x.d:iso(new Date())}"></label><p class="err" id="f-err" role="alert"></p><div class="row">${x?`<button class="btn red" ${at('delspend',{id:x.id})}>Supprimer</button>`:''}<button class="btn pri" ${at('savespend',x?{id:x.id}:{})}>Enregistrer</button></div>`);},
+ savespend(d){const v=num($('f-pack').value),dt=$('f-date').value,n=$('f-name').value.trim(); if(!(v>0&&v<10000))return err('Le montant n’est pas valide.','f-pack'); if(!/^\d{4}-\d\d-\d\d$/.test(dt))return err('Choisis une date.','f-date');
+  const x=S.spend.find(y=>y.id===d.id),o={d:dt,v:r2(v)}; if(n)o.n=n; if(x){delete x.n;Object.assign(x,o);}else S.spend.push({id:'s'+Date.now(),...o}); closeSheet();commit();},
+ delspend(d){const b=snap();S.spend=S.spend.filter(x=>x.id!==d.id);closeSheet();commit();toast('Dépense supprimée',b);},
+ scan(){N.scan('price');},
+ scanas(d){scanPrice(d.code,d.id);},
+ usep(d){$('f-pack').value=plain(+d.v);calc();},
+ scannew(d){const n=scanInfo&&scanInfo.code===d.code&&scanInfo.name||'';editSheet();$('f-name').value=n;sheet.code=d.code;},
+ savescan(d){const f=F(d.id),p=num($('f-pack').value),c=num($('f-cnt').value); if(!(p>0&&p<1000))return err('Le prix n’est pas valide.','f-pack'); if(!(c>0&&c<1e5))return err('Indique combien il y en a dans un paquet.','f-cnt');
+  const b=snap(),was=live(f.id); S.foods.forEach(x=>{if(x.codes)x.codes=x.codes.filter(y=>y!==d.code);}); f.codes=[...(f.codes||[]),d.code]; f.pack=r2(p); if(c!==f.cnt){f.cnt=c;setLive(f.id,was);} closeSheet();commit();toast('Prix enregistré : '+eur(f.pack),b);},
+ pair(){ if(N&&N.scan)return N.scan('pair'); window.RepasPC.pair().then(q=>openSheet('Relier le téléphone',`<div class="qr">${q.svg}</div><p class="mut">Sur le téléphone : Repas Express, réglages, « Relier au PC », puis vise ce code. Les deux doivent être sur le même Wi-Fi. Si Windows demande une autorisation, accepte pour les réseaux privés.</p>`)); },
+ unpair(){ (N||window.RepasPC).unpair(); N&&N.put('base',''); syncMsg=''; closeSheet(); toast('Synchro arrêtée'); },
+ syncgo(){ asked2=true; toast('Synchro en cours'); syncNow(); },
+ first(d){ closeSheet(); firstPick=d.v; syncNow(); },
  one(d,e){e.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===e));$('f-eq').hidden=d.v!=='b';},
  tog(d,e){e.classList.toggle('on');},
  setstore(d){$('f-store').value=d.s;},
@@ -481,12 +604,12 @@ const X={
   const b=snap(),old=d.id&&F(d.id),v={cat,name,pack:r2(pack),cnt,use,unit:$('f-unit').value.trim(),store:$('f-store').value.trim()||'Lidl',keep:on('f-keep'),cold:cat!=='b'||on('f-cold'),hot:cat!=='b'||on('f-hot'),off:on('f-off')};
   const was=old?live(old.id):0, touched=!old||Math.abs(st-Math.round(was*10)/10)>E;
   if(old&&old.cat===cat){ const o=old.off; Object.assign(old,v); setLive(old.id,touched?st:was); if(v.off&&!o)removeFromPlan(old.id); }
-  else { const id='u'+Date.now(); S.foods.push({id,tag:'',del:false,...v}); if(st)S.stock[id]=st;
+  else { const id='u'+Date.now(); S.foods.push({id,tag:'',del:false,...v,...(sheet&&sheet.code?{codes:[sheet.code]}:old&&old.codes?{codes:old.codes}:{})}); if(st)S.stock[id]=st;
     if(old){ old.del=true; S.favs=S.favs.filter(m=>!mealIds(m).includes(old.id)); removeFromPlan(old.id); delete S.stock[old.id]; } }
   closeSheet();commit();toast('Enregistré',b);},
  delfood(d){const b=snap();F(d.id).del=true;S.favs=S.favs.filter(m=>!mealIds(m).includes(d.id));removeFromPlan(d.id);delete S.stock[d.id];if(!S.plan.some(m=>mealIds(m).includes(d.id)))delete S.bought[d.id];closeSheet();commit();toast('Aliment supprimé',b);},
  check(d){ if(S.extras.some(x=>x.id===d.id))S.done=S.done.includes(d.id)?S.done.filter(i=>i!==d.id):[...S.done,d.id];
-  else{const k=sim(S.plan).buy[d.id]||0;if(k)S.bought[d.id]=(S.bought[d.id]||0)+k;else delete S.bought[d.id];} commit();},
+  else{const k=sim(S.plan).buy[d.id]||0;if(k)S.bought[d.id]=(S.bought[d.id]||0)+k;else delete S.bought[d.id];} noteBuy(); commit();},
  extra(d){extraSheet(d.id);},
  saveextra(d){const name=$('f-name').value.trim(),price=$('f-pack').value.trim()===''?0:num($('f-pack').value),store=$('f-store').value.trim()||'Lidl';
   if(!name)return err('Donne un nom à l’article.','f-name'); if(!(price>=0&&price<10000))return err('Le prix n’est pas valide.','f-pack');
@@ -514,6 +637,7 @@ render();
 if(S.seen!==BUILD){ const was=S.seen||S.v1||S.hist.length||S.favs.length||Object.keys(S.stock).length||Object.keys(S.bought).length; S.seen=BUILD; let redo=false;
   if(was&&leftovers(S.plan,sim(S.plan)).length){ shuffle(); redo=true; } // ancienne semaine avec des restes : refaite
   save(); render(); if(was||redo) toast('Version '+BUILD+(redo?' : semaine refaite sans restes':' installée')); }
+if(N&&N.sync){ syncNow(); setInterval(()=>{ if(!document.hidden) syncNow(); },20000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) syncNow(); }); }
 if(U){ U.pageOk(BUILD); U.checkUpdate(BUILD); let lastCheck=Date.now();
   // l'appli laissée ouverte en arrière-plan cherche aussi quand on y revient
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&Date.now()-lastCheck>5*60000){ lastCheck=Date.now(); U.checkUpdate(BUILD); } }); }

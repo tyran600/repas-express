@@ -1,0 +1,4 @@
+index.html -text
+source/app.html -text
+*.apk binary
+*.woff2 binary

@@ -1,0 +1,26 @@
+# Repas Express : notes pour Claude
+
+Appli perso en français (tutoiement). Style voulu : sombre, moderne, épuré.
+
+## Structure
+- `source/app.html` : **toute l'appli** (HTML, CSS, JS). C'est le seul fichier à modifier pour une nouveauté.
+- `index.html`, `version.json` : fabriqués par `publier.py`, ne pas les modifier à la main.
+- `android/` : enveloppe WebView (`Main.java`, pont JS `RepasNative`). `windows/` : enveloppe Electron (pont `RepasPC`).
+- `RepasExpress.apk` : APK installable. L'installateur Windows est dans les releases s'il a été publié.
+
+## Publier une mise à jour
+1. Modifier `source/app.html`, tester dans Chromium (génération, stock, courses).
+2. `python3 publier.py` (augmente `BUILD`), commit en français, push sur `main`.
+3. Les applis cherchent à chaque ouverture, vérifient le SHA-256 puis proposent « Redémarrer ». Pas d'APK à refaire.
+
+Une page qui ne démarre pas deux fois de suite est abandonnée et l'appli revient à la page d'origine.
+
+## Refaire l'APK ou l'installateur
+Seulement si `android/` ou `windows/` change. Augmenter `versionCode` et `ASSET_BUILD` (Android), `pc` et `assetBuild` (`windows/main.js`),
+puis `android` / `pc` dans `version.json`. L'appli propose alors le téléchargement.
+L'APK doit être signé avec la clé de l'utilisateur (`cle.jks`, dans son `RepasExpress-projet.zip`, la lui demander).
+
+## Règles
+- Dépôt public : **jamais** de clé, mot de passe ou donnée personnelle ici.
+- Les données de l'utilisateur sont locales (`v:2`) : toute évolution du format doit passer par `upgrade()`.
+- Projet séparé de ProTimeManager.

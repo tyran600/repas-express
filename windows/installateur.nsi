@@ -14,7 +14,12 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "French"
 !define K "Software\Microsoft\Windows\CurrentVersion\Uninstall\RepasExpress"
 Section
+DetailPrint "Fermeture de Repas Express..."
 nsExec::Exec 'taskkill /IM "Repas Express.exe"'
+Pop $0
+Sleep 2000
+nsExec::Exec 'taskkill /F /T /IM "Repas Express.exe"'
+Pop $0
 Sleep 1500
 SetOutPath "$INSTDIR"
 File /r "app\*.*"
@@ -27,6 +32,9 @@ WriteRegStr HKCU "${K}" "DisplayVersion" "3"
 WriteRegStr HKCU "${K}" "UninstallString" '"$INSTDIR\Desinstaller.exe"'
 SectionEnd
 Section Uninstall
+nsExec::Exec 'taskkill /F /T /IM "Repas Express.exe"'
+Pop $0
+Sleep 1500
 Delete "$DESKTOP\Repas Express.lnk"
 Delete "$SMPROGRAMS\Repas Express.lnk"
 RMDir /r "$INSTDIR\locales"

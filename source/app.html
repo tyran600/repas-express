@@ -99,7 +99,7 @@ input[type=text],input[type=search]{width:100%;height:50px;border-radius:13px;bo
 <div id="toast" role="status" hidden></div>
 <script>
 const N = window.RepasNative || null;
-const BUILD = 4; // numéro de version : changé par publier.py
+const BUILD = 5; // numéro de version : changé par publier.py
 const U = N&&N.checkUpdate ? N : window.RepasPC || null; // mises à jour depuis GitHub
 const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const CATS = {b:['Bases','b'],p:['Protéines','p_'],t:['Touches et sauces','t_']};
@@ -184,17 +184,20 @@ const mealIds=m=>[m.b,m.p,...m.t];
 const start=id=>(S.stock[id]||0)+(S.bought[id]||0)*F(id).cnt;
 
 /* Déroule la semaine : ce qu'on prend dans le stock, ce qu'il faut acheter, ce qui reste.
-   Le dernier repas avec un produit frais prend aussi le petit reste (5 tranches par 2 : 2 puis 3). */
+   Le petit reste d'un produit frais est réparti sur ses derniers repas pour finir le paquet
+   (5 tranches par 2 : 2 puis 3), sans dépasser une portion et demie quand le reste est gros. */
 function sim(plan){
-  const o=plan.slice().sort((a,b)=>a.day-b.day), last={}, left={}, buy={}, q=new Map(), end=new Map();
-  o.forEach((m,i)=>mealIds(m).forEach(id=>last[id]=i));
-  o.forEach((m,i)=>{ const Q={},Z={};
-    for(const id of mealIds(m)){ const f=F(id); let a=id in left?left[id]:start(id), n=m.q&&m.q[id]!=null?m.q[id]:f.use;
-      if(a<n-E){ const k=Math.ceil((n-a)/f.cnt-E); buy[id]=(buy[id]||0)+k; a+=k*f.cnt; }
-      a-=n; if(!m.q&&last[id]===i&&!f.keep&&a>E&&a<f.use-E){ n+=a; a=0; }
-      if(a<E)a=0; left[id]=a; Q[id]=n; Z[id]=a===0&&!f.keep; }
-    q.set(m,Q); end.set(m,Z); });
-  return {q,end,left,buy};
+  const o=plan.slice().sort((a,b)=>a.day-b.day), uses={}, left={}, buy={}, q=new Map(), end=new Map(); let extra=0;
+  o.forEach(m=>{q.set(m,{});end.set(m,{});mealIds(m).forEach(id=>(uses[id]=uses[id]||[]).push(m));});
+  for(const id in uses){ const f=F(id), U=uses[id], av=start(id), need=U.map(m=>m.q&&m.q[id]!=null?m.q[id]:f.use), fr=U.map((m,i)=>m.q?-1:i).filter(i=>i>=0);
+    const tot=need.reduce((a,b)=>a+b,0), k=Math.max(0,Math.ceil((tot-av)/f.cnt-E)); let rest=av+k*f.cnt-tot;
+    if(!f.keep&&rest>E&&fr.length&&(rest<f.use-E||rest/fr.length<=f.use*.5+E)){
+      const st=f.use>=10?5:Number.isInteger(f.use)?1:0, c=st?Math.ceil(rest/fr.length/st-E)*st:rest/fr.length;
+      extra+=rest/f.use; for(let i=fr.length-1;i>=0&&rest>E;i--){const g=Math.min(c,rest);need[fr[i]]+=g;rest-=g;} }
+    if(k)buy[id]=k; left[id]=rest<E?0:rest;
+    let a=av; U.forEach((m,i)=>{ while(a<need[i]-E)a+=f.cnt*Math.max(1,Math.ceil((need[i]-a)/f.cnt-E)); a-=need[i]; if(a<E)a=0; q.get(m)[id]=need[i]; end.get(m)[id]=a===0&&!f.keep; });
+  }
+  return {q,end,left,buy,extra};
 }
 const priceOf=Q=>{let s=0;for(const id in Q){const f=F(id);s+=f.pack/f.cnt*Q[id];}return s;};
 const fits=v=>v<=S.max+1e-9;
@@ -208,8 +211,9 @@ function leftovers(plan,r){ // produits frais qui restent en fin de semaine
 /* Note d'une semaine : plus c'est bas, mieux c'est. Le frais non fini compte le plus. */
 function score(plan,taste,avoid){
   const r=sim(plan); let s=0;
-  for(const {f,v} of leftovers(plan,r)) if(!f.off) s+=6*Math.max(.25,v/f.cnt*f.pack);
-  for(const id in r.buy){ const f=F(id); s+=.25*r.buy[id]*f.pack; }
+  for(const {f,v} of leftovers(plan,r)) if(!f.off) s+=8+15*v/f.cnt*f.pack;
+  for(const id in r.buy){ const f=F(id); s+=.25*r.buy[id]*f.pack; if(f.keep&&r.left[id]>E) s+=1.2; }
+  s+=.5*r.extra;
   for(const id in r.left) s+=taste[id]||0;
   const o=plan.slice().sort((a,b)=>a.day-b.day), n={};
   o.forEach((m,i)=>{ if(!fits(priceOf(r.q.get(m)))) s+=m.lock||m.ate?0:60; if(avoid&&(avoid.has(m.b)||avoid.has(m.p))&&!m.lock&&!m.ate)s+=8;
@@ -219,19 +223,25 @@ function score(plan,taste,avoid){
 function build(fixed,days,avoid){ // remplit les jours libres et cherche la semaine qui finit les paquets
   const B=pool('b').map(f=>f.id),Pr=pool('p').map(f=>f.id),T=pool('t').map(f=>f.id);
   if(!days.length||!B.length||!Pr.length||!T.length) return fixed.slice();
+  // produits frais déjà chez toi : on peut en ajouter un de plus dans un repas pour les finir
+  const X2=S.foods.filter(f=>!f.keep&&!f.off&&!f.del&&f.cat!=='b'&&start(f.id)>E).map(f=>f.id);
+  const ok=m=>{const a=mealIds(m);return new Set(a).size===a.length&&m.t.filter(x=>F(x).cat==='p').length<=1&&m.t.some(x=>F(x).cat==='t');};
   const taste={}; S.foods.forEach(f=>taste[f.id]=start(f.id)>0?0:Math.random()*2.5);
   const rnd=d=>{const t=[pick(T)];if(T.length>1&&Math.random()<.7){let x;do{x=pick(T);}while(x===t[0]);t.push(x);}return {day:d,b:pick(B),p:pick(Pr),t,lock:false};};
   let best=null,bs=Infinity;
-  for(let k=0;k<4;k++){
+  const clean=()=>{const pl=[...fixed,...best];return !leftovers(pl,sim(pl)).some(x=>!x.f.off);};
+  for(let k=0;k<16&&(k<4||!clean());k++){ // insiste tant qu'il reste du frais
     let cur=days.map(rnd),cs=score([...fixed,...cur],taste,avoid);
     for(let i=0;i<600;i++){
       const nx=cur.map(m=>({...m,t:m.t.slice()})),m=pick(nx),z=Math.random(),T0=2*(1-i/600);
-      if(z<.2)m.b=pick(B); else if(z<.45)m.p=pick(Pr);
+      if(X2.length&&Math.random()<.2){ if(m.t.length<3)m.t.push(pick(X2)); else m.t.splice(Math.floor(Math.random()*3),1); }
+      else if(z<.2)m.b=pick(B); else if(z<.45)m.p=pick(Pr);
       else if(z<.7){const j=Math.floor(Math.random()*m.t.length),x=pick(T);if(!m.t.includes(x))m.t[j]=x;}
       else if(z<.78){ if(m.t.length>1)m.t.pop(); else{const x=pick(T);if(!m.t.includes(x))m.t.push(x);} }
       else if(z<.9){const c=Math.random()<.5?'p':'b',a=m[c],x=pick(c==='p'?Pr:B);nx.forEach(y=>{if(y[c]===a)y[c]=x;});}
       else {const c=Math.random()<.5?'p':'b',y=pick(nx),a=m[c];m[c]=y[c];y[c]=a;}
-      const ns=score([...fixed,...nx],taste,avoid);
+      if(!nx.every(ok)) continue;
+      const ns=score([...fixed,...nx],taste,avoid)+nx.reduce((a,x)=>a+Math.max(0,x.t.length-2)*.8+x.t.filter(y=>F(y).cat==='p').length*1.5,0);
       if(ns<=cs||Math.random()<Math.exp((cs-ns)/(T0+.01))){cur=nx;cs=ns;}
       if(cs<bs){bs=cs;best=cur;}
     }
@@ -245,7 +255,7 @@ function shuffle(){ const keep=S.plan.filter(m=>m.ate||(m.lock&&S.days.includes(
 function syncDays(){ S.plan=S.plan.filter(m=>m.ate||S.days.includes(m.day)); S.plan=build(S.plan,free(S.plan)); }
 function swapFood(m,id){ // remplace un seul aliment, de préférence par quelque chose à finir
   const f=F(id), c=pool(f.cat).filter(x=>!mealIds(m).includes(x.id)).map(x=>{
-    const n={...m,t:m.t.map(y=>y===id?x.id:y)}; if(f.cat!=='t')n[f.cat]=x.id;
+    const n={...m,t:m.t.map(y=>y===id?x.id:y)}; if(!m.t.includes(id))n[f.cat]=x.id;
     const pl=S.plan.map(y=>y===m?n:y); return {n,ok:fits(priceOf(sim(pl).q.get(n))),s:score(pl,{})+Math.random()*3};}).filter(x=>x.ok).sort((a,b)=>a.s-b.s);
   if(!c.length) return false; const n=pick(c.slice(0,4)).n; S.plan=S.plan.map(y=>y===m?n:y); return true;
 }
@@ -280,7 +290,7 @@ const at=(a,o={})=>`data-a="${a}"`+Object.entries(o).map(([k,v])=>` data-${k}="$
 const ib=(a,i,l,o)=>`<button class="ib" ${at(a,o)} aria-label="${l}" title="${l}">${ic(i)}</button>`;
 let tab=window.innerWidth>=860?'courses':'repas', query='', sheet=null;
 const $=i=>document.getElementById(i);
-const rows=(m,Q,Z,day)=>mealIds(m).map(id=>{const f=F(id);return `<button class="fr ${CATS[f.cat][1]}" ${at('food',{id,day})}><span>${esc(f.name)}</span><small class="num ${Z&&Z[id]?'end':''}">${esc(qt(Q?Q[id]:f.use,f))}${Z&&Z[id]?', fini':''}</small></button>`;}).join('');
+const rows=(m,Q,Z,day)=>mealIds(m).sort((a,b)=>'bpt'.indexOf(F(a).cat)-'bpt'.indexOf(F(b).cat)).map(id=>{const f=F(id);return `<button class="fr ${CATS[f.cat][1]}" ${at('food',{id,day})}><span>${esc(f.name)}</span><small class="num ${Z&&Z[id]?'end':''}">${esc(qt(Q?Q[id]:f.use,f))}${Z&&Z[id]?', fini':''}</small></button>`;}).join('');
 const V={
 repas(){
   const miss=free(S.plan).length, r=sim(S.plan), rest=leftovers(S.plan,r);
@@ -290,7 +300,7 @@ repas(){
   <div class="meals">${S.plan.map(m=>{const Q=r.q.get(m),v=priceOf(Q);return `<article class="meal ${m.ate?'ate':''}"><div class="mh"><b>${DAYS[m.day]}</b><span class="p num">${eur(v)}${fits(v)?'':', trop cher'}</span>
     ${m.lock&&!m.ate?`<button class="ib pin" ${at('lock',{day:m.day})} aria-label="Déverrouiller ${DAYS[m.day]}">${ic('lock')}</button>`:''}${ib('menu','dots','Options de '+DAYS[m.day],{day:m.day})}
     <button class="ib" ${at('ate',{day:m.day})} role="checkbox" aria-checked="${!!m.ate}" aria-label="${DAYS[m.day]} mangé" title="Mangé"><span class="ok">${ic('ok')}</span></button></div>${rows(m,Q,r.end.get(m),m.day)}</article>`;}).join('')}</div>
-  ${S.plan.length?`<div class="foot"><p class="mut">${rest.length?'Frais qui restera : '+rest.map(x=>esc(x.f.name)+' ('+esc(qt(x.v,x.f))+')').join(', ')+'.':'Tout le frais sera fini dans la semaine.'}</p><button class="btn" style="justify-self:start" ${at('finish')}>Semaine finie</button></div>`:''}`;
+  ${S.plan.length?`<div class="foot"><p class="mut">${rest.length?'Il restera du frais : '+rest.map(x=>esc(x.f.name)+' ('+esc(qt(x.v,x.f))+')').join(', ')+'.':'Tout le frais sera fini dans la semaine.'}</p><div class="row" style="justify-content:flex-start">${rest.length?`<button class="btn pri" style="flex:0 1 auto" ${at('clean')}>Tout finir</button>`:''}<button class="btn" style="flex:0 1 auto" ${at('finish')}>Semaine finie</button></div></div>`:''}`;
 },
 courses(){
   const s=shopping();
@@ -402,6 +412,11 @@ const X={
  bg(d,e,ev){if(ev.target===e)closeSheet();}, close:closeSheet,
  undo(){ if(undo){S=JSON.parse(undo);undo=null;$('toast').hidden=true;commit();} },
  shuffle(){const b=snap();shuffle();commit();toast('Semaine mélangée',b);},
+ clean(){ const b=snap(),L=()=>leftovers(S.plan,sim(S.plan)).filter(x=>!x.f.off); shuffle(); if(!L().length){commit();return toast('Semaine refaite, tout sera fini',b);}
+  const next=[0,1,2,3,4,5,6].filter(i=>!S.days.includes(i)).sort((x,y)=>(x<S.days[0])-(y<S.days[0])||x-y)[0];
+  commit(); if(next==null)return toast('Trop de stock pour une semaine',b);
+  openSheet('Il y en a trop',`<p class="mut">Même en remplissant bien les repas, ${S.days.length} jour${S.days.length>1?'s':''} ne suffisent pas : ${L().map(x=>esc(x.f.name)+' ('+esc(qt(x.v,x.f))+')').join(', ')}.</p><button class="btn pri" ${at('moreday',{i:next})}>Ajouter ${DAYS[next].toLowerCase()}</button><button class="btn" ${at('close')}>Laisser comme ça</button>`);},
+ moreday(d){ closeSheet(); S.days=[...S.days,+d.i].sort((a,b)=>a-b); X.clean(); },
  ate(d){const m=M(d.day); if(m.ate){delete m.ate;delete m.q;return commit();}
   const b=snap(); m.q=sim(S.plan).q.get(m); m.ate=true;
   const r=sim(S.plan.filter(x=>x.ate)); for(const id in r.buy)S.bought[id]=(S.bought[id]||0)+r.buy[id];
@@ -423,7 +438,7 @@ const X={
   <button class="btn pri" ${at('swap',d)}>Mettre autre chose</button><button class="btn" ${at('edit',{id:d.id})}>Modifier</button><button class="btn red" ${at('ban',{id:d.id})}>Ne plus proposer</button>`);},
  swap(d){const b=snap();if(!swapFood(M(d.day),d.id))return toast('Rien d’autre dans ce budget');closeSheet();commit();toast('Aliment changé',b);},
  ban(d){const b=snap();F(d.id).off=true;removeFromPlan(d.id);closeSheet();commit();toast('Exclu des repas',b);},
- addpack(d){const b=snap(),f=F(d.id);setLive(d.id,live(d.id)+f.cnt);save();$('fl').innerHTML=foodList();toast('Paquet ajouté, mélange pour l’utiliser',b);},
+ addpack(d){const b=snap(),f=F(d.id);setLive(d.id,live(d.id)+f.cnt);save();$('fl').innerHTML=foodList();toast('Paquet ajouté, mélange pour le finir',b);},
  edit(d){editSheet(d.id);},
  one(d,e){e.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===e));$('f-eq').hidden=d.v!=='b';},
  tog(d,e){e.classList.toggle('on');},
@@ -455,7 +470,7 @@ const X={
  maj(){asked=true;toast('Recherche en cours');U.checkUpdate(BUILD);},
  majgo(){U.restart();},
  majapp(){$('toast').hidden=true;U.openDownload();},
- day(d){const i=+d.i;S.days=S.days.includes(i)?S.days.filter(x=>x!==i):[...S.days,i].sort((a,b)=>a-b);syncDays();commit();settingsSheet();},
+ day(d){const i=+d.i;S.days=S.days.includes(i)?S.days.filter(x=>x!==i):[...S.days,i].sort((a,b)=>a-b);syncDays();if(leftovers(S.plan,sim(S.plan)).length)shuffle();commit();settingsSheet();},
  bud(d){S.max=Math.min(100,Math.max(.5,r2(S.max+ +d.d)));commit();settingsSheet();},
  eq(d){S.equip=d.v;shuffle();commit();settingsSheet();},
  export(){const j=snap(),n='repas-express-sauvegarde.json'; if(N)return N.exportFile(n,j); const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j],{type:'application/json'}));a.download=n;a.click();},
@@ -468,7 +483,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet)closeSheet();
 S=load();
 if(!S.plan.length&&S.days.length){shuffle();save();}
 render();
-if(S.seen!==BUILD){ const was=S.seen||S.hist.length||S.favs.length||Object.keys(S.stock).length||Object.keys(S.bought).length; S.seen=BUILD; save(); if(was) toast('Mise à jour faite : version '+BUILD); }
+if(S.seen!==BUILD){ const was=S.seen||S.v1||S.hist.length||S.favs.length||Object.keys(S.stock).length||Object.keys(S.bought).length; S.seen=BUILD; let redo=false;
+  if(was&&leftovers(S.plan,sim(S.plan)).length){ shuffle(); redo=true; } // ancienne semaine avec des restes : refaite
+  save(); render(); if(was||redo) toast('Version '+BUILD+(redo?' : semaine refaite sans restes':' installée')); }
 if(U){ U.pageOk(BUILD); U.checkUpdate(BUILD); let lastCheck=Date.now();
   // l'appli laissée ouverte en arrière-plan cherche aussi quand on y revient
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&Date.now()-lastCheck>5*60000){ lastCheck=Date.now(); U.checkUpdate(BUILD); } }); }
